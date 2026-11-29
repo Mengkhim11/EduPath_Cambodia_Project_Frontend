@@ -3,6 +3,8 @@ import { useApp } from './context/AppContext';
 import { Navigation } from './components/Navigation';
 import { Footer } from './components/Footer';
 import { Modal } from './components/Modal';
+import { GuestOnlyRoute, ProtectedRoute } from './components/ProtectedRoute';
+import { isAuthPage as checkIsAuthPage } from './routes/routeConfig';
 
 import { HomePage } from './pages/HomePage';
 import { UniversitiesPage } from './pages/UniversitiesPage';
@@ -13,9 +15,31 @@ import { EventsPage } from './pages/EventsPage';
 import { AiGuidancePage } from './pages/AiGuidancePage';
 import { FavoritesPage } from './pages/FavoritesPage';
 import { AdminDashboardPage } from './pages/AdminDashboardPage';
+import { AuthPage } from './pages/AuthPage';
+import { VerifyEmailPage } from './pages/VerifyEmailPage';
 
 function AppContent() {
   const { currentPage } = useApp();
+
+  if (currentPage === 'verify-email') {
+    return (
+      <div className="min-h-screen bg-[#f8fbfe] text-[#071b38]">
+        <VerifyEmailPage />
+        <Modal />
+      </div>
+    );
+  }
+
+  if (checkIsAuthPage(currentPage)) {
+    return (
+      <GuestOnlyRoute>
+        <div className="min-h-screen bg-[#f8fbfe] text-[#071b38]">
+          <AuthPage />
+          <Modal />
+        </div>
+      </GuestOnlyRoute>
+    );
+  }
 
   const renderPage = () => {
     switch (currentPage) {
@@ -32,11 +56,23 @@ function AppContent() {
       case 'events':
         return <EventsPage />;
       case 'guidance':
-        return <AiGuidancePage />;
+        return (
+          <ProtectedRoute page="guidance">
+            <AiGuidancePage />
+          </ProtectedRoute>
+        );
       case 'favorites':
-        return <FavoritesPage />;
+        return (
+          <ProtectedRoute page="favorites">
+            <FavoritesPage />
+          </ProtectedRoute>
+        );
       case 'admin':
-        return <AdminDashboardPage />;
+        return (
+          <ProtectedRoute page="admin">
+            <AdminDashboardPage />
+          </ProtectedRoute>
+        );
       default:
         return <HomePage />;
     }
