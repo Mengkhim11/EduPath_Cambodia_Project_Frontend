@@ -1,17 +1,36 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useApp } from '../context/AppContext';
 import { Button } from './Button';
 import { BadgeTeal, BadgeInfo } from './Badge';
+import { GmailOAuthButton } from './GmailOAuthButton';
 
 export function Modal() {
-  const { activeModal, modalData, closeModal, navigateTo, showToast } = useApp();
+  const { activeModal, modalData, closeModal, navigateTo, showToast, completeAuthLogin, currentUser, requireAuth } = useApp();
   const [authMode, setAuthMode] = useState(modalData?.mode || 'login');
-  const [formData, setFormData] = useState({ name: '', email: '', phone: '' });
+  const [authError, setAuthError] = useState('');
+  const [formData, setFormData] = useState({ name: '', email: '', phone: '', password: '' });
+
+  useEffect(() => {
+    if (modalData?.mode) {
+      setAuthMode(modalData.mode);
+    }
+    setFormData((prev) => ({
+      ...prev,
+      name: currentUser?.name || prev.name || '',
+      email: currentUser?.email || prev.email || '',
+    }));
+    setAuthError('');
+  }, [modalData, currentUser]);
 
   if (!activeModal) return null;
 
   const handleRegisterEvent = (e) => {
     e.preventDefault();
+    if (!currentUser) {
+      closeModal();
+      requireAuth(null, 'Please sign in to reserve a seat for this event.');
+      return;
+    }
     closeModal();
     showToast(`Registration confirmed for ${modalData?.title}! Check your email.`);
   };
@@ -164,6 +183,9 @@ export function Modal() {
                 className="flex-1 py-3 text-[14px]"
                 onClick={() => {
                   closeModal();
+                  if (!requireAuth(null, 'Please sign in to apply for scholarships.')) {
+                    return;
+                  }
                   showToast('Redirecting to official scholarship portal...');
                 }}
               />
@@ -216,35 +238,53 @@ export function Modal() {
               </div>
             )}
 
-            <form onSubmit={handleRegisterEvent} className="flex flex-col gap-3 pt-2 border-t border-slate-100">
-              <h4 className="text-[14px] font-bold text-[#071b38]">
-                Reserve Your Free Seat ({modalData.seatsRemaining} spots left)
-              </h4>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                <input
-                  type="text"
-                  required
-                  placeholder="Your Full Name"
-                  value={formData.name}
-                  onChange={(e) => setFormData({ ...formData, name: e.target.value })}
-                  className="border border-[#e2ebf3] rounded-10 px-3.5 py-2 text-[13px] focus:outline-none focus:ring-2 focus:ring-[#006cf9]"
+            {currentUser ? (
+              <form onSubmit={handleRegisterEvent} className="flex flex-col gap-3 pt-2 border-t border-slate-100">
+                <h4 className="text-[14px] font-bold text-[#071b38]">
+                  Reserve Your Free Seat ({modalData.seatsRemaining} spots left)
+                </h4>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <input
+                    type="text"
+                    required
+                    placeholder="Your Full Name"
+                    value={formData.name}
+                    onChange={(e) => setFormData({ ...formData, name: e.target.value })}
+                    className="border border-[#e2ebf3] rounded-10 px-3.5 py-2 text-[13px] focus:outline-none focus:ring-2 focus:ring-[#006cf9]"
+                  />
+                  <input
+                    type="email"
+                    required
+                    placeholder="Email Address"
+                    value={formData.email}
+                    onChange={(e) => setFormData({ ...formData, email: e.target.value })}
+                    className="border border-[#e2ebf3] rounded-10 px-3.5 py-2 text-[13px] focus:outline-none focus:ring-2 focus:ring-[#006cf9]"
+                  />
+                </div>
+                <Button
+                  type="submit"
+                  label="Confirm Free Registration  →"
+                  style="Primary"
+                  className="w-full py-3 text-[14px] mt-1"
                 />
-                <input
-                  type="email"
-                  required
-                  placeholder="Email Address"
-                  value={formData.email}
-                  onChange={(e) => setFormData({ ...formData, email: e.target.value })}
-                  className="border border-[#e2ebf3] rounded-10 px-3.5 py-2 text-[13px] focus:outline-none focus:ring-2 focus:ring-[#006cf9]"
+              </form>
+            ) : (
+              <div className="flex flex-col gap-3 pt-3 border-t border-slate-100">
+                <p className="text-[13.5px] text-[#637b97]">
+                  Sign in with your EduPath or Google account to reserve one of the {modalData.seatsRemaining} remaining spots.
+                </p>
+                <Button
+                  type="button"
+                  label="Sign in to Reserve Your Seat  →"
+                  style="Primary"
+                  className="w-full py-3 text-[14px]"
+                  onClick={() => {
+                    closeModal();
+                    requireAuth(null, 'Please sign in to reserve a seat for this event.');
+                  }}
                 />
               </div>
-              <Button
-                type="submit"
-                label="Confirm Free Registration  →"
-                style="Primary"
-                className="w-full py-3 text-[14px] mt-1"
-              />
-            </form>
+            )}
           </div>
         )}
 
@@ -296,21 +336,49 @@ export function Modal() {
               <h2 className="text-[22px] font-bold text-[#071b38]">
                 {authMode === 'login' ? 'Log in to EduPath' : 'Create an Account'}
               </h2>
-              <div className="flex gap-2 text-[13px]">
+              <div className="flex gap-2 text-[13px] mr-6">
                 <button
+                  type="button"
                   onClick={() => setAuthMode('login')}
-                  className={`font-semibold ${authMode === 'login' ? 'text-[#006cf9]' : 'text-slate-400'}`}
+                  className={`font-semibold cursor-pointer ${authMode === 'login' ? 'text-[#006cf9]' : 'text-slate-400'}`}
                 >
                   Log In
                 </button>
                 <span className="text-slate-300">·</span>
                 <button
+                  type="button"
                   onClick={() => setAuthMode('signup')}
-                  className={`font-semibold ${authMode === 'signup' ? 'text-[#006cf9]' : 'text-slate-400'}`}
+                  className={`font-semibold cursor-pointer ${authMode === 'signup' ? 'text-[#006cf9]' : 'text-slate-400'}`}
                 >
                   Sign Up
                 </button>
               </div>
+            </div>
+
+            <GmailOAuthButton
+              mode={authMode}
+              onOAuthSuccess={(authResponse) => {
+                const user = authResponse?.user || { name: 'Google Student', email: '', role: 'student' };
+                closeModal();
+                completeAuthLogin(
+                  { ...user, provider: 'google' },
+                  authResponse?.accessToken || null,
+                  `Welcome, ${user.name}!`
+                );
+              }}
+              onOAuthError={(message) => setAuthError(message)}
+            />
+
+            {authError && (
+              <p className="text-[13px] text-red-600 bg-red-50 border border-red-200 rounded-10 px-3 py-2 font-medium">
+                {authError}
+              </p>
+            )}
+
+            <div className="relative flex items-center">
+              <div className="flex-grow border-t border-[#e2ebf3]" />
+              <span className="px-3 text-[12px] text-[#637b97] font-semibold uppercase">or</span>
+              <div className="flex-grow border-t border-[#e2ebf3]" />
             </div>
 
             <form onSubmit={handleAuthSubmit} className="flex flex-col gap-3.5">
@@ -320,7 +388,7 @@ export function Modal() {
                   <input
                     type="text"
                     required
-                    placeholder="e.g. Sothea Chan"
+                    placeholder="e.g. Sok Daro"
                     className="w-full border border-[#e2ebf3] rounded-10 px-3.5 py-2.5 text-[14px] focus:outline-none focus:ring-2 focus:ring-[#006cf9]"
                   />
                 </div>
@@ -331,7 +399,7 @@ export function Modal() {
                 <input
                   type="email"
                   required
-                  placeholder="yourname@domain.com"
+                  placeholder="yourname@gmail.com"
                   className="w-full border border-[#e2ebf3] rounded-10 px-3.5 py-2.5 text-[14px] focus:outline-none focus:ring-2 focus:ring-[#006cf9]"
                 />
               </div>
@@ -350,9 +418,20 @@ export function Modal() {
                 type="submit"
                 label={authMode === 'login' ? 'Log In' : 'Sign Up for Free'}
                 style="Primary"
-                className="w-full py-3 text-[15px] mt-2"
+                className="w-full py-3 text-[15px] mt-1"
               />
             </form>
+
+            <button
+              type="button"
+              onClick={() => {
+                closeModal();
+                navigateTo(authMode === 'signup' ? 'signup' : 'login');
+              }}
+              className="text-center text-[13px] font-semibold text-[#006cf9] hover:text-[#005ad4] cursor-pointer"
+            >
+              Open full-page {authMode === 'signup' ? 'Sign Up' : 'Login'} experience →
+            </button>
           </div>
         )}
 

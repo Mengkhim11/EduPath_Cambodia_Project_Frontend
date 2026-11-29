@@ -1,26 +1,153 @@
-import React, { createContext, useContext, useState, useEffect } from 'react';
+import React, { createContext, useContext, useState, useEffect, useCallback, useRef } from 'react';
+import { logoutSession } from '../services/authClient';
+import {
+  buildAuthUrl,
+  buildVerifyEmailUrl,
+  extractRedirectFromSearch,
+  extractTokenFromSearch,
+  getPathForRoute,
+  getRouteLabel,
+  getRouteTitle,
+  isAuthPage,
+  isProtectedPage,
+  parsePathToRoute,
+  sanitizeRedirectPath,
+} from '../routes/routeConfig';
 
 const AppContext = createContext();
 
+const USER_STORAGE_KEY = 'edupath_user';
+const TOKEN_STORAGE_KEY = 'edupath_access_token';
+
+function loadStoredUser() {
+  try {
+    const raw = localStorage.getItem(USER_STORAGE_KEY);
+    return raw ? JSON.parse(raw) : null;
+  } catch {
+    return null;
+  }
+}
+
+function resolveInitialNavigation(initialUser) {
+  if (typeof window === 'undefined') {
+    return {
+      page: 'home',
+      universityId: 'rupp',
+      redirectTarget: null,
+      urlQueryRedirect: null,
+      authNotice: null,
+      verifyToken: null,
+      urlToSync: null,
+    };
+  }
+
+  const { pathname, search } = window.location;
+  const parsed = parsePathToRoute(pathname);
+  const queryRedirect = extractRedirectFromSearch(search);
+  const queryToken = extractTokenFromSearch(search);
+
+  if (isProtectedPage(parsed.page) && !initialUser) {
+    const targetPath = getPathForRoute(parsed.page, parsed.universityId);
+    return {
+      page: 'login',
+      universityId: 'rupp',
+      redirectTarget: targetPath,
+      urlQueryRedirect: targetPath,
+      authNotice: `Please sign in to access ${getRouteLabel(parsed.page)}.`,
+      verifyToken: null,
+      urlToSync: buildAuthUrl('login', targetPath),
+    };
+  }
+
+  if (isAuthPage(parsed.page) && initialUser) {
+    const dest = queryRedirect || '/';
+    const destParsed = parsePathToRoute(dest);
+    return {
+      page: destParsed.page,
+      universityId: destParsed.universityId || 'rupp',
+      redirectTarget: null,
+      urlQueryRedirect: null,
+      authNotice: null,
+      verifyToken: null,
+      urlToSync: dest,
+    };
+  }
+
+  const canonicalPath = isAuthPage(parsed.page)
+    ? buildAuthUrl(parsed.page, queryRedirect)
+    : parsed.page === 'verify-email'
+      ? buildVerifyEmailUrl(queryToken)
+      : getPathForRoute(parsed.page, parsed.universityId);
+
+  const currentFull = `${pathname}${search}`;
+  return {
+    page: parsed.page,
+    universityId: parsed.universityId || 'rupp',
+    redirectTarget: isAuthPage(parsed.page) ? queryRedirect : null,
+    urlQueryRedirect: isAuthPage(parsed.page) ? queryRedirect : null,
+    authNotice:
+      isAuthPage(parsed.page) && queryRedirect
+        ? `Please sign in to access ${getRouteLabel(parsePathToRoute(queryRedirect).page)}.`
+        : null,
+    verifyToken: parsed.page === 'verify-email' ? queryToken : null,
+    urlToSync: currentFull !== canonicalPath ? canonicalPath : null,
+  };
+}
+
 export function AppProvider({ children }) {
-  const [currentPage, setCurrentPage] = useState('home');
-  const [selectedUniversityId, setSelectedUniversityId] = useState('rupp');
+  const initialUserRef = useRef(loadStoredUser());
+  const initialNavRef = useRef(resolveInitialNavigation(initialUserRef.current));
+
+  const [currentUser, setCurrentUser] = useState(initialUserRef.current);
+  const [accessToken, setAccessToken] = useState(() => {
+    try {
+      return sessionStorage.getItem(TOKEN_STORAGE_KEY) || null;
+    } catch {
+      return null;
+    }
+  });
+
+  const [currentPage, setCurrentPage] = useState(initialNavRef.current.page);
+  const [selectedUniversityId, setSelectedUniversityId] = useState(
+    initialNavRef.current.universityId
+  );
+  const [redirectTarget, setRedirectTarget] = useState(initialNavRef.current.redirectTarget);
+  const [urlQueryRedirect, setUrlQueryRedirect] = useState(
+    initialNavRef.current.urlQueryRedirect
+  );
+  const [authRedirectNotice, setAuthRedirectNotice] = useState(initialNavRef.current.authNotice);
+  const [verifyToken, setVerifyToken] = useState(initialNavRef.current.verifyToken);
+
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedLocation, setSelectedLocation] = useState('All locations');
-  const [activeModal, setActiveModal] = useState(null); // 'major-detail', 'scholarship-detail', 'event-detail', 'register-event', 'search-modal', 'auth-modal', 'admin-review'
+  const [activeModal, setActiveModal] = useState(null);
   const [modalData, setModalData] = useState(null);
   const [toastMessage, setToastMessage] = useState(null);
+
+  const currentUserRef = useRef(currentUser);
+  const currentPageRef = useRef(currentPage);
+  const selectedUniRef = useRef(selectedUniversityId);
+  const redirectTargetRef = useRef(redirectTarget);
+  const urlQueryRedirectRef = useRef(urlQueryRedirect);
+
+  currentUserRef.current = currentUser;
+  currentPageRef.current = currentPage;
+  selectedUniRef.current = selectedUniversityId;
+  redirectTargetRef.current = redirectTarget;
+  urlQueryRedirectRef.current = urlQueryRedirect;
 
   // Favorites stored in localStorage
   const [favorites, setFavorites] = useState(() => {
     try {
       const saved = localStorage.getItem('edupath_favorites');
-      return saved ? JSON.parse(saved) : {
-        universities: ['rupp'],
-        majors: ['cs'],
-        scholarships: ['stem-access'],
-        events: ['engineering-event']
-      };
+      return saved
+        ? JSON.parse(saved)
+        : {
+            universities: ['rupp'],
+            majors: ['cs'],
+            scholarships: ['stem-access'],
+            events: ['engineering-event'],
+          };
     } catch {
       return { universities: [], majors: [], scholarships: [], events: [] };
     }
@@ -34,74 +161,387 @@ export function AppProvider({ children }) {
     }
   }, [favorites]);
 
-  const showToast = (message) => {
+  useEffect(() => {
+    try {
+      if (currentUser) {
+        localStorage.setItem(USER_STORAGE_KEY, JSON.stringify(currentUser));
+      } else {
+        localStorage.removeItem(USER_STORAGE_KEY);
+      }
+    } catch (e) {
+      console.error(e);
+    }
+  }, [currentUser]);
+
+  useEffect(() => {
+    try {
+      if (accessToken) {
+        sessionStorage.setItem(TOKEN_STORAGE_KEY, accessToken);
+      } else {
+        sessionStorage.removeItem(TOKEN_STORAGE_KEY);
+      }
+    } catch (e) {
+      console.error(e);
+    }
+  }, [accessToken]);
+
+  useEffect(() => {
+    if (typeof window !== 'undefined' && initialNavRef.current.urlToSync) {
+      window.history.replaceState(null, '', initialNavRef.current.urlToSync);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (typeof document !== 'undefined') {
+      document.title = getRouteTitle(currentPage);
+    }
+  }, [currentPage]);
+
+  const showToast = useCallback((message) => {
     setToastMessage(message);
     setTimeout(() => {
       setToastMessage(null);
-    }, 3000);
-  };
+    }, 3200);
+  }, []);
 
-  const toggleFavorite = (type, id, title = '') => {
-    setFavorites(prev => {
-      const currentList = prev[type] || [];
-      const exists = currentList.includes(id);
-      const updated = exists 
-        ? currentList.filter(item => item !== id)
-        : [...currentList, id];
+  const syncHistoryUrl = useCallback((nextUrl, replace = false) => {
+    if (typeof window === 'undefined') return;
+    const currentUrl = `${window.location.pathname}${window.location.search}`;
+    if (currentUrl === nextUrl) return;
+    if (replace) {
+      window.history.replaceState(null, '', nextUrl);
+    } else {
+      window.history.pushState(null, '', nextUrl);
+    }
+  }, []);
 
-      showToast(exists ? `Removed from favorites` : `Saved to favorites!`);
-      return { ...prev, [type]: updated };
-    });
-  };
+  const navigateTo = useCallback(
+    (page, universityId = null, options = {}) => {
+      const { replace = false, redirectTo, authNotice } = options;
+      const activeUser = currentUserRef.current;
 
-  const isFavorite = (type, id) => {
-    return (favorites[type] || []).includes(id);
-  };
+      setActiveModal(null);
+      setModalData(null);
 
-  const totalFavoritesCount = Object.values(favorites).reduce((acc, list) => acc + list.length, 0);
+      // Guard protected routes for unauthenticated users
+      if (isProtectedPage(page) && !activeUser) {
+        const nextUni = universityId || selectedUniRef.current;
+        const intendedPath = getPathForRoute(page, nextUni);
+        const notice = authNotice || `Please sign in to access ${getRouteLabel(page)}.`;
+        const authUrl = buildAuthUrl('login', intendedPath);
 
-  const openModal = (type, data = null) => {
-    setActiveModal(type);
-    setModalData(data);
-  };
+        redirectTargetRef.current = intendedPath;
+        urlQueryRedirectRef.current = intendedPath;
+        currentPageRef.current = 'login';
 
-  const closeModal = () => {
+        setRedirectTarget(intendedPath);
+        setUrlQueryRedirect(intendedPath);
+        setAuthRedirectNotice(notice);
+        setCurrentPage('login');
+        syncHistoryUrl(authUrl, replace);
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+        return;
+      }
+
+      // Redirect authenticated users away from auth pages
+      if (isAuthPage(page) && activeUser) {
+        const fallback = sanitizeRedirectPath(redirectTo) || redirectTargetRef.current || '/';
+        const parsedDest = parsePathToRoute(fallback);
+        const destUni = parsedDest.universityId || selectedUniRef.current;
+        const destUrl = getPathForRoute(parsedDest.page, destUni);
+
+        redirectTargetRef.current = null;
+        urlQueryRedirectRef.current = null;
+        currentPageRef.current = parsedDest.page;
+        if (parsedDest.universityId) {
+          selectedUniRef.current = parsedDest.universityId;
+          setSelectedUniversityId(parsedDest.universityId);
+        }
+
+        setRedirectTarget(null);
+        setUrlQueryRedirect(null);
+        setAuthRedirectNotice(null);
+        setCurrentPage(parsedDest.page);
+        syncHistoryUrl(destUrl, true);
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+        return;
+      }
+
+      // Navigating to an auth page (/login, /signup, /forgot-password)
+      if (isAuthPage(page)) {
+        const explicitRedirect = sanitizeRedirectPath(redirectTo);
+        let nextRedirectTarget = redirectTargetRef.current;
+        let nextQueryRedirect = urlQueryRedirectRef.current;
+        let nextNotice = authNotice;
+
+        if (redirectTo !== undefined) {
+          nextRedirectTarget = explicitRedirect;
+          nextQueryRedirect = explicitRedirect;
+        } else if (!isAuthPage(currentPageRef.current)) {
+          nextRedirectTarget =
+            currentPageRef.current === 'verify-email'
+              ? '/'
+              : getPathForRoute(currentPageRef.current, selectedUniRef.current);
+          nextQueryRedirect = null;
+          nextNotice = null;
+        }
+
+        const authUrl = buildAuthUrl(page, nextQueryRedirect);
+
+        redirectTargetRef.current = nextRedirectTarget;
+        urlQueryRedirectRef.current = nextQueryRedirect;
+        currentPageRef.current = page;
+
+        setRedirectTarget(nextRedirectTarget);
+        setUrlQueryRedirect(nextQueryRedirect);
+        setVerifyToken(null);
+        if (nextNotice !== undefined) {
+          setAuthRedirectNotice(nextNotice);
+        }
+        setCurrentPage(page);
+        syncHistoryUrl(authUrl, replace);
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+        return;
+      }
+
+      // Public or authenticated protected page
+      const nextUni = universityId || selectedUniRef.current;
+      if (universityId) {
+        selectedUniRef.current = universityId;
+        setSelectedUniversityId(universityId);
+      }
+
+      const nextVerifyToken = page === 'verify-email' ? (options.token ?? null) : null;
+      const targetUrl =
+        page === 'verify-email'
+          ? buildVerifyEmailUrl(nextVerifyToken)
+          : getPathForRoute(page, nextUni);
+
+      redirectTargetRef.current = null;
+      urlQueryRedirectRef.current = null;
+      currentPageRef.current = page;
+
+      setRedirectTarget(null);
+      setUrlQueryRedirect(null);
+      setAuthRedirectNotice(null);
+      setVerifyToken(nextVerifyToken);
+      setCurrentPage(page);
+      syncHistoryUrl(targetUrl, replace);
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    },
+    [syncHistoryUrl]
+  );
+
+  const navigateToPath = useCallback(
+    (rawPath, options = {}) => {
+      const [pathname = '/', search = ''] = (rawPath || '/').split('?');
+      const parsed = parsePathToRoute(pathname);
+      const searchStr = search ? `?${search}` : '';
+      const queryRedirect = extractRedirectFromSearch(searchStr);
+      const queryToken = extractTokenFromSearch(searchStr);
+      navigateTo(parsed.page, parsed.universityId, {
+        ...options,
+        token: options.token !== undefined ? options.token : queryToken,
+        redirectTo: options.redirectTo !== undefined ? options.redirectTo : queryRedirect,
+      });
+    },
+    [navigateTo]
+  );
+
+  const requireAuth = useCallback(
+    (targetPath = null, notice = 'Please sign in to continue.') => {
+      if (currentUserRef.current) {
+        return true;
+      }
+      const intended =
+        sanitizeRedirectPath(targetPath) ||
+        getPathForRoute(currentPageRef.current, selectedUniRef.current);
+      showToast(notice);
+      navigateTo('login', null, {
+        redirectTo: intended,
+        authNotice: notice,
+      });
+      return false;
+    },
+    [navigateTo, showToast]
+  );
+
+  // Sync browser Back/Forward navigation
+  useEffect(() => {
+    const handlePopState = () => {
+      const { pathname, search } = window.location;
+      const parsed = parsePathToRoute(pathname);
+      const queryRedirect = extractRedirectFromSearch(search);
+      const activeUser = currentUserRef.current;
+
+      setActiveModal(null);
+      setModalData(null);
+
+      if (isProtectedPage(parsed.page) && !activeUser) {
+        const intended = getPathForRoute(parsed.page, parsed.universityId);
+        const notice = `Please sign in to access ${getRouteLabel(parsed.page)}.`;
+        redirectTargetRef.current = intended;
+        urlQueryRedirectRef.current = intended;
+        currentPageRef.current = 'login';
+
+        setRedirectTarget(intended);
+        setUrlQueryRedirect(intended);
+        setAuthRedirectNotice(notice);
+        setCurrentPage('login');
+        syncHistoryUrl(buildAuthUrl('login', intended), true);
+        return;
+      }
+
+      if (isAuthPage(parsed.page) && activeUser) {
+        const dest = queryRedirect || '/';
+        const destParsed = parsePathToRoute(dest);
+        currentPageRef.current = destParsed.page;
+        if (destParsed.universityId) {
+          selectedUniRef.current = destParsed.universityId;
+          setSelectedUniversityId(destParsed.universityId);
+        }
+        redirectTargetRef.current = null;
+        urlQueryRedirectRef.current = null;
+        setRedirectTarget(null);
+        setUrlQueryRedirect(null);
+        setAuthRedirectNotice(null);
+        setCurrentPage(destParsed.page);
+        syncHistoryUrl(dest, true);
+        return;
+      }
+
+      if (parsed.universityId) {
+        selectedUniRef.current = parsed.universityId;
+        setSelectedUniversityId(parsed.universityId);
+      }
+      currentPageRef.current = parsed.page;
+      redirectTargetRef.current = isAuthPage(parsed.page) ? queryRedirect : null;
+      urlQueryRedirectRef.current = isAuthPage(parsed.page) ? queryRedirect : null;
+      setRedirectTarget(isAuthPage(parsed.page) ? queryRedirect : null);
+      setUrlQueryRedirect(isAuthPage(parsed.page) ? queryRedirect : null);
+      setVerifyToken(parsed.page === 'verify-email' ? extractTokenFromSearch(search) : null);
+      setAuthRedirectNotice(
+        isAuthPage(parsed.page) && queryRedirect
+          ? `Please sign in to access ${getRouteLabel(parsePathToRoute(queryRedirect).page)}.`
+          : null
+      );
+      setCurrentPage(parsed.page);
+    };
+
+    window.addEventListener('popstate', handlePopState);
+    return () => window.removeEventListener('popstate', handlePopState);
+  }, [syncHistoryUrl]);
+
+  const completeAuthLogin = useCallback(
+    (user, token = null, message = null) => {
+      currentUserRef.current = user;
+      setCurrentUser(user);
+      if (token) setAccessToken(token);
+
+      const destination = redirectTargetRef.current || '/';
+      navigateToPath(destination, { replace: true });
+
+      if (message) {
+        showToast(message);
+      }
+    },
+    [navigateToPath, showToast]
+  );
+
+  const logout = useCallback(async () => {
+    await logoutSession();
+    currentUserRef.current = null;
+    setCurrentUser(null);
+    setAccessToken(null);
+
+    if (isProtectedPage(currentPageRef.current)) {
+      navigateTo('home', null, { replace: true });
+    }
+    showToast('Signed out of EduPath.');
+  }, [navigateTo, showToast]);
+
+  const toggleFavorite = useCallback(
+    (type, id) => {
+      if (!requireAuth(null, 'Please sign in to save items to your shortlist.')) {
+        return false;
+      }
+      setFavorites((prev) => {
+        const currentList = prev[type] || [];
+        const exists = currentList.includes(id);
+        const updated = exists ? currentList.filter((item) => item !== id) : [...currentList, id];
+
+        showToast(exists ? 'Removed from favorites' : 'Saved to favorites!');
+        return { ...prev, [type]: updated };
+      });
+      return true;
+    },
+    [requireAuth, showToast]
+  );
+
+  const isFavorite = useCallback(
+    (type, id) => {
+      if (!currentUser) return false;
+      return (favorites[type] || []).includes(id);
+    },
+    [currentUser, favorites]
+  );
+
+  const totalFavoritesCount = currentUser
+    ? Object.values(favorites).reduce((acc, list) => acc + list.length, 0)
+    : 0;
+
+  const openModal = useCallback(
+    (type, data = null) => {
+      if (type === 'auth-modal') {
+        navigateTo(data?.mode === 'signup' ? 'signup' : 'login');
+        return;
+      }
+      setActiveModal(type);
+      setModalData(data);
+    },
+    [navigateTo]
+  );
+
+  const closeModal = useCallback(() => {
     setActiveModal(null);
     setModalData(null);
-  };
-
-  const navigateTo = (page, universityId = null) => {
-    if (universityId) {
-      setSelectedUniversityId(universityId);
-    }
-    setCurrentPage(page);
-    window.scrollTo({ top: 0, behavior: 'smooth' });
-  };
+  }, []);
 
   return (
-    <AppContext.Provider value={{
-      currentPage,
-      navigateTo,
-      selectedUniversityId,
-      setSelectedUniversityId,
-      searchQuery,
-      setSearchQuery,
-      selectedLocation,
-      setSelectedLocation,
-      favorites,
-      toggleFavorite,
-      isFavorite,
-      totalFavoritesCount,
-      activeModal,
-      modalData,
-      openModal,
-      closeModal,
-      showToast
-    }}>
+    <AppContext.Provider
+      value={{
+        currentPage,
+        navigateTo,
+        navigateToPath,
+        requireAuth,
+        redirectTarget,
+        authRedirectNotice,
+        verifyToken,
+        selectedUniversityId,
+        setSelectedUniversityId,
+        searchQuery,
+        setSearchQuery,
+        selectedLocation,
+        setSelectedLocation,
+        favorites,
+        toggleFavorite,
+        isFavorite,
+        totalFavoritesCount,
+        activeModal,
+        modalData,
+        openModal,
+        closeModal,
+        showToast,
+        currentUser,
+        accessToken,
+        completeAuthLogin,
+        logout,
+      }}
+    >
       {children}
       {toastMessage && (
-        <div className="fixed bottom-6 right-6 z-50 bg-[#071b38] text-white px-5 py-3 rounded-12 shadow-dropdown flex items-center gap-3 animate-bounce">
-          <span className="w-2 h-2 rounded-full bg-[#00a3b3]"></span>
+        <div className="fixed bottom-6 right-6 z-50 bg-[#071b38] text-white px-5 py-3 rounded-12 shadow-dropdown flex items-center gap-3">
+          <span className="w-2 h-2 rounded-full bg-[#00a3b3]" />
           <span className="text-[14px] font-medium">{toastMessage}</span>
         </div>
       )}
