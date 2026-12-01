@@ -1,9 +1,10 @@
 import React, { useEffect } from 'react';
 import { useApp } from '../context/AppContext';
-import { getPathForRoute, getRouteLabel } from '../routes/routeConfig';
+import { getPathForRoute, getRouteLabel, hasRoleAccess } from '../routes/routeConfig';
 
 export function ProtectedRoute({ page, children }) {
-  const { currentUser, selectedUniversityId, navigateToPath } = useApp();
+  const { currentUser, selectedUniversityId, navigateToPath, showToast } = useApp();
+  const authorized = Boolean(currentUser) && hasRoleAccess(page, currentUser);
 
   useEffect(() => {
     if (!currentUser) {
@@ -14,10 +15,16 @@ export function ProtectedRoute({ page, children }) {
         redirectTo: targetPath,
         authNotice: `Please sign in to access ${label}.`,
       });
+      return;
     }
-  }, [currentUser, page, selectedUniversityId, navigateToPath]);
 
-  if (!currentUser) {
+    if (!hasRoleAccess(page, currentUser)) {
+      showToast('Access denied. Admin role is required.');
+      navigateToPath('/', { replace: true });
+    }
+  }, [currentUser, page, selectedUniversityId, navigateToPath, showToast]);
+
+  if (!authorized) {
     return null;
   }
 

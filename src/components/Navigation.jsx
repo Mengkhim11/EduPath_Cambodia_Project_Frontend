@@ -87,6 +87,8 @@ export function Navigation() {
     };
   }, []);
 
+  const isAdmin = String(currentUser?.role || '').toLowerCase() === 'admin';
+
   const navLinks = [
     { id: 'home', label: 'Home' },
     { id: 'universities', label: 'Universities' },
@@ -94,7 +96,7 @@ export function Navigation() {
     { id: 'scholarships', label: 'Scholarships' },
     { id: 'events', label: 'Events' },
     { id: 'guidance', label: 'AI Guidance' },
-    { id: 'admin', label: 'Admin' },
+    ...(isAdmin ? [{ id: 'admin', label: 'Dashboard' }] : []),
   ];
 
   return (

@@ -8,6 +8,7 @@ import {
   getPathForRoute,
   getRouteLabel,
   getRouteTitle,
+  hasRoleAccess,
   isAuthPage,
   isProtectedPage,
   parsePathToRoute,
@@ -18,6 +19,65 @@ const AppContext = createContext();
 
 const USER_STORAGE_KEY = 'edupath_user';
 const TOKEN_STORAGE_KEY = 'edupath_access_token';
+const AI_CHAT_STORAGE_PREFIX = 'edupath_ai_chat_v1_';
+
+function createWelcomeMessage(lang = 'en') {
+  return {
+    id: 'welcome',
+    role: 'model',
+    type: 'text',
+    text:
+      lang === 'km'
+        ? 'សួស្តី! ខ្ញុំជា **EduPath AI** ទីប្រឹក្សាសិក្សា និងអាជីពរបស់អ្នក។\n\nអ្នកអាចសួរសំណួរ ឬវាយពាក្យគន្លឹះណាមួយនៅខាងក្រោម ឬចុច **ស្វែងរកជំនាញ និងសាលា** ដើម្បីឆ្លើយសំណួរណែនាំ!'
+        : 'Hello! I am **EduPath AI**, your personal Cambodian education & career counselor.\n\nYou can **chat freely** with me, **click any keyword** below to get instant guidance, or click **Find My Major & University** to answer quick questions (by picking options or writing your own answer) so I can suggest the best majors and schools for you!',
+  };
+}
+
+const DEFAULT_AI_GUIDED_STATE = {
+  active: false,
+  loadingQuestions: false,
+  questions: [],
+  currentIndex: 0,
+  answers: [],
+  selectedOption: null,
+  customText: '',
+  analyzing: false,
+};
+
+function getAiStorageKey(user) {
+  return `${AI_CHAT_STORAGE_PREFIX}${user?.id ?? user?.email ?? 'guest'}`;
+}
+
+function loadStoredAiSession(user) {
+  try {
+    const raw = localStorage.getItem(getAiStorageKey(user));
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      return {
+        lang: parsed.lang === 'km' ? 'km' : 'en',
+        messages:
+          Array.isArray(parsed.messages) && parsed.messages.length > 0
+            ? parsed.messages
+            : [createWelcomeMessage(parsed.lang === 'km' ? 'km' : 'en')],
+        guidedState: parsed.guidedState
+          ? {
+              ...DEFAULT_AI_GUIDED_STATE,
+              ...parsed.guidedState,
+              loadingQuestions: false,
+              analyzing: false,
+            }
+          : DEFAULT_AI_GUIDED_STATE,
+      };
+    }
+  } catch {
+    // Ignore storage errors
+  }
+  return {
+    lang: 'en',
+    messages: [createWelcomeMessage('en')],
+    guidedState: DEFAULT_AI_GUIDED_STATE,
+  };
+}
 
 function loadStoredUser() {
   try {
@@ -56,6 +116,18 @@ function resolveInitialNavigation(initialUser) {
       authNotice: `Please sign in to access ${getRouteLabel(parsed.page)}.`,
       verifyToken: null,
       urlToSync: buildAuthUrl('login', targetPath),
+    };
+  }
+
+  if (isProtectedPage(parsed.page) && initialUser && !hasRoleAccess(parsed.page, initialUser)) {
+    return {
+      page: 'home',
+      universityId: 'rupp',
+      redirectTarget: null,
+      urlQueryRedirect: null,
+      authNotice: null,
+      verifyToken: null,
+      urlToSync: '/',
     };
   }
 
@@ -123,6 +195,46 @@ export function AppProvider({ children }) {
   const [activeModal, setActiveModal] = useState(null);
   const [modalData, setModalData] = useState(null);
   const [toastMessage, setToastMessage] = useState(null);
+  const [aiLaunchRequest, setAiLaunchRequest] = useState(null);
+
+  const initialAiRef = useRef(loadStoredAiSession(initialUserRef.current));
+  const [aiLang, setAiLang] = useState(initialAiRef.current.lang);
+  const [aiMessages, setAiMessages] = useState(initialAiRef.current.messages);
+  const [aiGuidedState, setAiGuidedState] = useState(initialAiRef.current.guidedState);
+  const [aiChatLoading, setAiChatLoading] = useState(false);
+  const aiUserKeyRef = useRef(getAiStorageKey(initialUserRef.current));
+
+  useEffect(() => {
+    const nextKey = getAiStorageKey(currentUser);
+    if (aiUserKeyRef.current !== nextKey) {
+      aiUserKeyRef.current = nextKey;
+      const loaded = loadStoredAiSession(currentUser);
+      setAiLang(loaded.lang);
+      setAiMessages(loaded.messages);
+      setAiGuidedState(loaded.guidedState);
+      setAiChatLoading(false);
+    }
+  }, [currentUser]);
+
+  useEffect(() => {
+    try {
+      const storageKey = getAiStorageKey(currentUser);
+      localStorage.setItem(
+        storageKey,
+        JSON.stringify({
+          lang: aiLang,
+          messages: aiMessages.slice(-60),
+          guidedState: {
+            ...aiGuidedState,
+            loadingQuestions: false,
+            analyzing: false,
+          },
+        })
+      );
+    } catch {
+      // Ignore storage quota errors
+    }
+  }, [currentUser, aiLang, aiMessages, aiGuidedState]);
 
   const currentUserRef = useRef(currentUser);
   const currentPageRef = useRef(currentPage);
@@ -239,6 +351,16 @@ export function AppProvider({ children }) {
         setAuthRedirectNotice(notice);
         setCurrentPage('login');
         syncHistoryUrl(authUrl, replace);
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+        return;
+      }
+
+      // Guard role-restricted routes (e.g. admin dashboard)
+      if (isProtectedPage(page) && activeUser && !hasRoleAccess(page, activeUser)) {
+        currentPageRef.current = 'home';
+        setCurrentPage('home');
+        syncHistoryUrl('/', true);
+        showToast('Access denied. Admin role is required.');
         window.scrollTo({ top: 0, behavior: 'smooth' });
         return;
       }
@@ -507,6 +629,35 @@ export function AppProvider({ children }) {
     setModalData(null);
   }, []);
 
+  const openAiGuidance = useCallback(
+    (request = null) => {
+      if (request) {
+        setAiLaunchRequest({ ...request, id: Date.now() });
+      }
+      navigateTo('guidance');
+    },
+    [navigateTo]
+  );
+
+  const clearAiLaunchRequest = useCallback(() => {
+    setAiLaunchRequest(null);
+  }, []);
+
+  const resetAiChat = useCallback(
+    (nextLang = aiLang) => {
+      const welcome = [createWelcomeMessage(nextLang)];
+      setAiMessages(welcome);
+      setAiGuidedState(DEFAULT_AI_GUIDED_STATE);
+      setAiChatLoading(false);
+      try {
+        localStorage.removeItem(getAiStorageKey(currentUserRef.current));
+      } catch {
+        // Ignore storage errors
+      }
+    },
+    [aiLang]
+  );
+
   return (
     <AppContext.Provider
       value={{
@@ -532,6 +683,18 @@ export function AppProvider({ children }) {
         openModal,
         closeModal,
         showToast,
+        aiLaunchRequest,
+        openAiGuidance,
+        clearAiLaunchRequest,
+        aiLang,
+        setAiLang,
+        aiMessages,
+        setAiMessages,
+        aiGuidedState,
+        setAiGuidedState,
+        aiChatLoading,
+        setAiChatLoading,
+        resetAiChat,
         currentUser,
         accessToken,
         completeAuthLogin,
