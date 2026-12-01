@@ -60,9 +60,10 @@ export const ROUTE_CONFIG = {
   admin: {
     path: '/admin',
     protected: true,
+    requiredRole: 'admin',
     authOnly: false,
-    label: 'Admin Portal',
-    title: 'Admin Portal · EduPath Cambodia',
+    label: 'Dashboard',
+    title: 'Admin Dashboard · EduPath Cambodia',
   },
   login: {
     path: '/login',
@@ -100,6 +101,16 @@ export function isAuthPage(page) {
 
 export function isProtectedPage(page) {
   return Boolean(ROUTE_CONFIG[page]?.protected);
+}
+
+export function getRequiredRole(page) {
+  return ROUTE_CONFIG[page]?.requiredRole || null;
+}
+
+export function hasRoleAccess(page, user) {
+  const requiredRole = getRequiredRole(page);
+  if (!requiredRole) return true;
+  return String(user?.role || '').toLowerCase() === requiredRole.toLowerCase();
 }
 
 export function getRouteLabel(page) {

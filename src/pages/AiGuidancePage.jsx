@@ -1,249 +1,1137 @@
-import React, { useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  AlertCircle,
+  ArrowRight,
+  Bot,
+  Building2,
+  Check,
+  CheckCircle2,
+  Compass,
+  GraduationCap,
+  Loader2,
+  MessageSquare,
+  RotateCcw,
+  Send,
+  Sparkles,
+  User,
+} from 'lucide-react';
 import { useApp } from '../context/AppContext';
-import { Button } from '../components/Button';
 import { BadgeTeal, BadgeInfo } from '../components/Badge';
-import { aiGuidanceQuestions, majorsData, universitiesData, scholarshipsData } from '../data/mockData';
+import { aiGuidanceQuestions, universitiesData } from '../data/mockData';
+import { aiService } from '../services/aiService';
+import { userService } from '../services/userService';
+
+const KEYWORD_CHIPS = {
+  en: [
+    { label: 'Computer Science & AI', prompt: 'Tell me about Computer Science & AI majors and the best universities for it in Cambodia.' },
+    { label: 'RUPP vs ITC vs CADT', prompt: 'Compare RUPP, ITC, and CADT for tech and engineering students in Cambodia.' },
+    { label: 'Business & FinTech', prompt: 'What are the best universities and career paths for Business, Finance, and FinTech in Cambodia?' },
+    { label: 'Scholarships for BacII', prompt: 'What scholarships are available in Cambodia for BacII graduates (like Techo Digital Talent or MoEYS)?' },
+    { label: 'Engineering Majors', prompt: 'Explain Civil, Electrical, and Mechanical Engineering options in Cambodia and job prospects.' },
+    { label: 'Medicine & Health', prompt: 'How do I apply for Medicine or Pharmacy in Cambodia and which universities offer them?' },
+  ],
+  km: [
+    { label: 'ជំនាញវិទ្យាសាស្ត្រកុំព្យូទ័រ & AI', prompt: 'តើសាកលវិទ្យាល័យណាខ្លះនៅកម្ពុជាល្អបំផុតសម្រាប់ជំនាញវិទ្យាសាស្ត្រកុំព្យូទ័រ និង AI?' },
+    { label: 'ប្រៀបធៀប RUPP, ITC និង CADT', prompt: 'សូមប្រៀបធៀបសាកលវិទ្យាល័យ RUPP, ITC និង CADT សម្រាប់និស្សិតបច្ចេកវិទ្យា។' },
+    { label: 'អាហារូបករណ៍បាក់ឌុប', prompt: 'តើមានអាហារូបករណ៍អ្វីខ្លះសម្រាប់សិស្សទើបប្រឡងបាក់ឌុបនៅកម្ពុជា?' },
+    { label: 'ជំនាញធុរកិច្ច និងហិរញ្ញវត្ថុ', prompt: 'តើជំនាញធុរកិច្ច ហិរញ្ញវត្ថុ និង FinTech គួររៀននៅសាលាណា?' },
+  ],
+};
+
+function renderInlineFormatting(text) {
+  const parts = String(text).split(/(\*\*[^*]+\*\*)/g);
+  return parts.map((part, i) => {
+    if (part.startsWith('**') && part.endsWith('**')) {
+      return (
+        <strong key={i} className="font-semibold text-[#071b38]">
+          {part.slice(2, -2)}
+        </strong>
+      );
+    }
+    return <React.Fragment key={i}>{part}</React.Fragment>;
+  });
+}
+
+function FormattedMarkdown({ content }) {
+  const lines = String(content || '').split('\n');
+  return (
+    <div className="space-y-1.5 text-[14px] leading-relaxed">
+      {lines.map((rawLine, idx) => {
+        const line = rawLine.trim();
+        if (!line) return <div key={idx} className="h-1" />;
+
+        if (line.startsWith('### ')) {
+          return (
+            <h4 key={idx} className="pt-1 text-[15px] font-bold text-[#071b38]">
+              {renderInlineFormatting(line.slice(4))}
+            </h4>
+          );
+        }
+        if (line.startsWith('## ')) {
+          return (
+            <h3 key={idx} className="pt-1.5 text-[16px] font-bold text-[#071b38]">
+              {renderInlineFormatting(line.slice(3))}
+            </h3>
+          );
+        }
+        if (/^[-*•]\s+/.test(line)) {
+          return (
+            <div key={idx} className="flex items-start gap-2 pl-1">
+              <span className="mt-2 size-1.5 rounded-full bg-[#006cf9] shrink-0" />
+              <span>{renderInlineFormatting(line.replace(/^[-*•]\s+/, ''))}</span>
+            </div>
+          );
+        }
+        if (/^\d+\.\s+/.test(line)) {
+          const match = line.match(/^(\d+\.)\s+(.*)$/);
+          return (
+            <div key={idx} className="flex items-start gap-2 pl-1">
+              <span className="font-bold text-[#006cf9] shrink-0">{match[1]}</span>
+              <span>{renderInlineFormatting(match[2])}</span>
+            </div>
+          );
+        }
+        return <p key={idx}>{renderInlineFormatting(line)}</p>;
+      })}
+    </div>
+  );
+}
+
+function findMatchingUniversityId(uniName = '') {
+  const lower = uniName.toLowerCase();
+  const match = universitiesData.find(
+    (u) =>
+      lower.includes(u.shortName.toLowerCase()) ||
+      lower.includes(u.name.toLowerCase())
+  );
+  return match ? match.id : null;
+}
+
+function normalizeAssessmentQuestions(payload, lang) {
+  const sections = Array.isArray(payload) ? payload : payload?.sections || [];
+  const flat = sections.flatMap((sec) =>
+    (sec.questions || []).map((q) => ({
+      id: q.id,
+      questionNumber: q.questionNumber,
+      sectionTitle:
+        typeof sec.title === 'string'
+          ? sec.title
+          : sec.title?.[lang] || sec.title?.en || '',
+      title:
+        typeof q.title === 'string' ? q.title : q.title?.[lang] || q.title?.en || '',
+      allowCustom: q.allowCustom ?? true,
+      customPlaceholder:
+        typeof q.customPlaceholder === 'string'
+          ? q.customPlaceholder
+          : q.customPlaceholder?.[lang] ||
+            q.customPlaceholder?.en ||
+            'Or write your own answer / extra details...',
+      options: (q.options || []).map((opt) => ({
+        id: opt.id,
+        text:
+          typeof opt.text === 'string'
+            ? opt.text
+            : opt.text?.[lang] || opt.text?.en || '',
+      })),
+    }))
+  );
+  if (flat.length > 0) return flat;
+
+  return aiGuidanceQuestions.map((q, idx) => ({
+    id: `fallback_q${idx + 1}`,
+    questionNumber: idx + 1,
+    sectionTitle: 'Career & Study Assessment',
+    title: q.title,
+    allowCustom: true,
+    customPlaceholder: 'Or write your own answer / extra details...',
+    options: q.options.map((o) => ({ id: o.id, text: `${o.label} — ${o.desc}` })),
+  }));
+}
+
+function buildRecommendationChatSummary(data) {
+  if (!data) return '';
+  const majors = (data.topRecommendedMajors || [])
+    .map((m) => {
+      const unis = (m.recommendedCambodianUniversities || [])
+        .map((u) => u.name)
+        .join(', ');
+      return `${m.majorName} (${m.matchPercentage || 90}% match${unis ? ` at ${unis}` : ''})`;
+    })
+    .join('; ');
+  return `Diagnostic Summary: ${data.studentSummary || ''}\nRecommended Majors & Universities: ${majors}`;
+}
 
 export function AiGuidancePage() {
-  const { navigateTo, openModal } = useApp();
-  const [currentStep, setCurrentStep] = useState(1);
-  const [answers, setAnswers] = useState({});
-  const [isCompleted, setIsCompleted] = useState(false);
+  const {
+    currentUser,
+    navigateTo,
+    setSearchQuery,
+    aiLaunchRequest,
+    clearAiLaunchRequest,
+    aiLang: lang,
+    setAiLang: setLang,
+    aiMessages: messages,
+    setAiMessages: setMessages,
+    aiGuidedState: guidedState,
+    setAiGuidedState: setGuidedState,
+    aiChatLoading: chatLoading,
+    setAiChatLoading: setChatLoading,
+    resetAiChat,
+  } = useApp();
 
-  const question = aiGuidanceQuestions[currentStep - 1];
+  const [aiHealth, setAiHealth] = useState({ status: 'checking', chatModel: '' });
+  const [studentProfile, setStudentProfile] = useState(null);
+  const [inputText, setInputText] = useState('');
 
-  const handleSelectOption = (optionId) => {
-    setAnswers({ ...answers, [currentStep]: optionId });
+  const messagesEndRef = useRef(null);
+  const inputRef = useRef(null);
+
+  useEffect(() => {
+    messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+  }, [messages, chatLoading, guidedState.active, guidedState.currentIndex, guidedState.analyzing]);
+
+  // Check AI service health & load student profile if logged in as student
+  useEffect(() => {
+    let active = true;
+    aiService
+      .health()
+      .then((res) => {
+        if (!active) return;
+        const d = res?.data || res;
+        setAiHealth({
+          status: d?.status || 'online',
+          chatModel: d?.chatModel || 'gemini-3.5-flash-lite',
+        });
+      })
+      .catch(() => {
+        if (!active) return;
+        setAiHealth({ status: 'offline', chatModel: '' });
+      });
+
+    if (currentUser?.role === 'student') {
+      userService
+        .getStudentProfile()
+        .then((res) => {
+          if (active && res?.profile) {
+            setStudentProfile(res.profile);
+          }
+        })
+        .catch(() => {});
+    }
+
+    return () => {
+      active = false;
+    };
+  }, [currentUser]);
+
+  const buildChatHistory = (msgList) =>
+    msgList
+      .filter((m) => (m.role === 'user' || m.role === 'model') && m.historyText !== false)
+      .map((m) => ({
+        role: m.role === 'model' ? 'model' : 'user',
+        text: (m.historyText || m.text || '').trim().slice(0, 9500),
+      }))
+      .filter((m) => m.text.length > 0)
+      .slice(-24);
+
+  const sendChatMessage = async (rawText) => {
+    const text = String(rawText || '').trim();
+    if (!text || chatLoading || guidedState.analyzing) return;
+
+    const userMsg = {
+      id: `user-${Date.now()}`,
+      role: 'user',
+      type: 'text',
+      text,
+    };
+
+    const nextMessages = [...messages, userMsg];
+    setMessages(nextMessages);
+    setInputText('');
+    setChatLoading(true);
+
+    try {
+      const history = buildChatHistory(messages);
+      const res = await aiService.chat({
+        message: text,
+        history,
+        ...(studentProfile ? { studentProfile } : {}),
+      });
+      const data = res?.data || res;
+      const reply =
+        data?.reply ||
+        data?.content ||
+        data?.message ||
+        data?.text ||
+        'I received your question, please ask again if you need more details.';
+
+      setMessages((prev) => [
+        ...prev,
+        {
+          id: `model-${Date.now()}`,
+          role: 'model',
+          type: 'text',
+          text: reply,
+          modelUsed: data?.modelUsed,
+        },
+      ]);
+      setAiHealth((prev) => ({
+        ...prev,
+        status: 'online',
+        chatModel: data?.modelUsed || prev.chatModel,
+      }));
+    } catch (err) {
+      setMessages((prev) => [
+        ...prev,
+        {
+          id: `err-${Date.now()}`,
+          role: 'model',
+          type: 'error',
+          historyText: false,
+          text:
+            err?.message ||
+            'Unable to connect to the AI service. Please make sure the backend and AI service are running.',
+        },
+      ]);
+    } finally {
+      setChatLoading(false);
+    }
   };
 
-  const handleNext = () => {
-    if (currentStep < 5) {
-      setCurrentStep(currentStep + 1);
+  const startGuidedAdvisor = async (selectedLang = lang) => {
+    if (guidedState.loadingQuestions || guidedState.analyzing || chatLoading) return;
+
+    const introUserMsg = {
+      id: `user-guide-${Date.now()}`,
+      role: 'user',
+      type: 'text',
+      text:
+        selectedLang === 'km'
+          ? 'ជួយណែនាំជំនាញ និងសាកលវិទ្យាល័យដែលស័ក្តិសមនឹងខ្ញុំ'
+          : 'Help me find the best major and university for me!',
+    };
+    setMessages((prev) => [...prev, introUserMsg]);
+
+    setGuidedState({
+      active: true,
+      loadingQuestions: true,
+      questions: [],
+      currentIndex: 0,
+      answers: [],
+      selectedOption: null,
+      customText: '',
+      analyzing: false,
+    });
+
+    let loadedQuestions = [];
+    try {
+      const res = await aiService.getMajorAssessmentQuestions(selectedLang);
+      loadedQuestions = normalizeAssessmentQuestions(res?.data, selectedLang);
+    } catch {
+      loadedQuestions = normalizeAssessmentQuestions(null, selectedLang);
+    }
+
+    const firstQ = loadedQuestions[0];
+    setGuidedState({
+      active: true,
+      loadingQuestions: false,
+      questions: loadedQuestions,
+      currentIndex: 0,
+      answers: [],
+      selectedOption: null,
+      customText: '',
+      analyzing: false,
+    });
+
+    setMessages((prev) => [
+      ...prev,
+      {
+        id: `q-${firstQ.id}-${Date.now()}`,
+        role: 'model',
+        type: 'guided-question',
+        question: firstQ,
+        questionIndex: 0,
+        totalQuestions: loadedQuestions.length,
+        text: `${firstQ.sectionTitle ? `**${firstQ.sectionTitle}**\n` : ''}Question 1 of ${loadedQuestions.length}: ${firstQ.title}`,
+      },
+    ]);
+  };
+
+  // Handle prompt/quiz launch requests coming from BannerAiGuidance
+  useEffect(() => {
+    if (!aiLaunchRequest) return;
+    const req = aiLaunchRequest;
+    clearAiLaunchRequest();
+    if (req.startAssessment) {
+      startGuidedAdvisor(lang);
+    } else if (req.prompt) {
+      sendChatMessage(req.prompt);
+    }
+  }, [aiLaunchRequest]);
+
+  const submitGuidedAnswer = async ({ forceFinish = false, externalCustomText = '' } = {}) => {
+    const { questions, currentIndex, answers, selectedOption, customText } = guidedState;
+    const currentQ = questions[currentIndex];
+    const combinedCustom = (externalCustomText || customText || '').trim();
+
+    let updatedAnswers = [...answers];
+
+    if (currentQ && (selectedOption || combinedCustom)) {
+      const answerEntry = {
+        questionId: currentQ.id,
+        ...(selectedOption
+          ? {
+              selectedOptionId: selectedOption.id,
+              selectedOptionText: selectedOption.text,
+            }
+          : {}),
+        ...(combinedCustom ? { customText: combinedCustom } : {}),
+      };
+
+      updatedAnswers = [...answers, answerEntry];
+
+      const displayParts = [];
+      if (selectedOption) displayParts.push(selectedOption.text);
+      if (combinedCustom) displayParts.push(`Note: ${combinedCustom}`);
+
+      setMessages((prev) => [
+        ...prev,
+        {
+          id: `ans-${currentQ.id}-${Date.now()}`,
+          role: 'user',
+          type: 'text',
+          text: displayParts.join('\n'),
+        },
+      ]);
+    }
+
+    const hasMore = currentIndex + 1 < questions.length;
+    if (!forceFinish && hasMore) {
+      const nextIndex = currentIndex + 1;
+      const nextQ = questions[nextIndex];
+      setGuidedState((prev) => ({
+        ...prev,
+        answers: updatedAnswers,
+        currentIndex: nextIndex,
+        selectedOption: null,
+        customText: '',
+      }));
+      setInputText('');
+
+      setMessages((prev) => [
+        ...prev,
+        {
+          id: `q-${nextQ.id}-${Date.now()}`,
+          role: 'model',
+          type: 'guided-question',
+          question: nextQ,
+          questionIndex: nextIndex,
+          totalQuestions: questions.length,
+          text: `${nextQ.sectionTitle ? `**${nextQ.sectionTitle}**\n` : ''}Question ${nextIndex + 1} of ${questions.length}: ${nextQ.title}`,
+        },
+      ]);
+      return;
+    }
+
+    // Finish and analyze via backend AI
+    if (updatedAnswers.length === 0) return;
+
+    setGuidedState((prev) => ({
+      ...prev,
+      answers: updatedAnswers,
+      analyzing: true,
+      selectedOption: null,
+      customText: '',
+    }));
+    setInputText('');
+
+    try {
+      const res = await aiService.analyzeMajorAssessment({
+        language: lang,
+        answers: updatedAnswers,
+      });
+      const analysis = res?.data;
+
+      setMessages((prev) => [
+        ...prev,
+        {
+          id: `rec-${Date.now()}`,
+          role: 'model',
+          type: 'recommendation',
+          data: analysis,
+          text: analysis?.studentSummary || 'Here are your recommended majors and universities:',
+          historyText: buildRecommendationChatSummary(analysis),
+        },
+      ]);
+    } catch (err) {
+      // Fallback: try /api/ai/chat if structured analyze fails
+      try {
+        const answerSummary = updatedAnswers
+          .map(
+            (a, i) =>
+              `${i + 1}. ${[a.selectedOptionText, a.customText].filter(Boolean).join(' — ')}`
+          )
+          .join('\n');
+        const chatFallback = await aiService.chat({
+          message: `Based on these answers from a Cambodian student, recommend the top 3 university majors and the best Cambodian universities (like RUPP, ITC, CADT, Paragon, AUPP, NUM, RULE, UHS) for each:\n${answerSummary}`,
+          history: [],
+          ...(studentProfile ? { studentProfile } : {}),
+        });
+        const reply = chatFallback?.data?.reply || chatFallback?.reply;
+        setMessages((prev) => [
+          ...prev,
+          {
+            id: `rec-chat-${Date.now()}`,
+            role: 'model',
+            type: 'text',
+            text: reply,
+          },
+        ]);
+      } catch {
+        setMessages((prev) => [
+          ...prev,
+          {
+            id: `err-rec-${Date.now()}`,
+            role: 'model',
+            type: 'error',
+            historyText: false,
+            text:
+              err?.message ||
+              'Failed to analyze your answers. Please check that the backend and AI service are running.',
+          },
+        ]);
+      }
+    } finally {
+      setGuidedState({
+        active: false,
+        loadingQuestions: false,
+        questions: [],
+        currentIndex: 0,
+        answers: [],
+        selectedOption: null,
+        customText: '',
+        analyzing: false,
+      });
+    }
+  };
+
+  const handleMainInputSubmit = (e) => {
+    e.preventDefault();
+    const trimmed = inputText.trim();
+    if (!trimmed) return;
+
+    if (guidedState.active && !guidedState.analyzing && !guidedState.loadingQuestions) {
+      submitGuidedAnswer({ externalCustomText: trimmed });
+      return;
+    }
+
+    sendChatMessage(trimmed);
+  };
+
+  const handleResetChat = () => {
+    resetAiChat(lang);
+    setInputText('');
+  };
+
+  const handleExploreSchool = (schoolName) => {
+    const matchedId = findMatchingUniversityId(schoolName);
+    if (matchedId) {
+      navigateTo('university-detail', matchedId);
     } else {
-      setIsCompleted(true);
+      setSearchQuery(schoolName.split('-')[0].trim());
+      navigateTo('universities');
     }
   };
 
-  const handlePrev = () => {
-    if (currentStep > 1) {
-      setCurrentStep(currentStep - 1);
-    }
-  };
+  const currentGuidedQuestion = useMemo(
+    () =>
+      guidedState.active
+        ? guidedState.questions[guidedState.currentIndex] || null
+        : null,
+    [guidedState.active, guidedState.questions, guidedState.currentIndex]
+  );
 
-  const handleRestart = () => {
-    setAnswers({});
-    setCurrentStep(1);
-    setIsCompleted(false);
-  };
+  const keywords = KEYWORD_CHIPS[lang] || KEYWORD_CHIPS.en;
 
   return (
-    <div className="flex flex-col w-full min-h-[80vh]">
-      {/* Intro */}
-      <section className="bg-[#eaf7ff] border-b border-[#e2ebf3] py-10 px-6 sm:px-12 lg:px-16">
-        <div className="max-w-[1000px] mx-auto flex flex-col gap-3">
-          <BadgeTeal label="PERSONALIZED CAREER ADVISOR" />
-          <h1 className="text-[34px] sm:text-[44px] font-bold text-[#071b38] leading-tight">
-            EduPath AI Guidance
-          </h1>
-          <p className="text-[16px] text-[#071b38]/80 max-w-[700px]">
-            Answer 5 quick questions about your strengths, learning preferences, and career ambitions to get AI-generated university and major recommendations.
-          </p>
+    <div className="flex flex-col w-full min-h-[85vh] bg-[#f8fbfe]">
+      {/* Top Banner */}
+      <section className="bg-gradient-to-r from-[#071b38] via-[#0e2d5c] to-[#006cf9] text-white py-7 px-6 sm:px-12 border-b border-[#1b4369]">
+        <div className="max-w-[1060px] mx-auto flex flex-col md:flex-row md:items-center justify-between gap-4">
+          <div className="flex flex-col gap-1.5">
+            <div className="flex flex-wrap items-center gap-2.5">
+              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/15 text-[12px] font-bold tracking-wider uppercase text-[#7ce8ff]">
+                <Sparkles className="size-3.5" />
+                Gemini AI Educational Counselor
+              </span>
+              <span
+                className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold ${
+                  aiHealth.status === 'online'
+                    ? 'bg-emerald-500/20 text-emerald-200 border border-emerald-400/30'
+                    : aiHealth.status === 'checking'
+                      ? 'bg-white/10 text-white/80'
+                      : 'bg-amber-500/20 text-amber-200 border border-amber-400/30'
+                }`}
+              >
+                <span
+                  className={`size-1.5 rounded-full ${
+                    aiHealth.status === 'online'
+                      ? 'bg-emerald-400'
+                      : aiHealth.status === 'checking'
+                        ? 'bg-slate-300'
+                        : 'bg-amber-400'
+                  }`}
+                />
+                {aiHealth.status === 'online'
+                  ? `Connected${aiHealth.chatModel ? ` · ${aiHealth.chatModel}` : ''}`
+                  : aiHealth.status === 'checking'
+                    ? 'Connecting...'
+                    : 'AI Service Offline'}
+              </span>
+            </div>
+            <h1 className="text-[26px] sm:text-[34px] font-bold leading-tight">
+              EduPath AI Chat &amp; Major Advisor
+            </h1>
+            <p className="text-white/80 text-[14px] max-w-[680px]">
+              Chat naturally, click or type keywords, or answer guided questions (select an option or write your own answer) to get personalized major and university recommendations.
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <div className="flex bg-white/10 rounded-12 p-1 border border-white/15">
+              <button
+                type="button"
+                onClick={() => setLang('en')}
+                className={`px-3 py-1.5 rounded-10 text-[12px] font-semibold cursor-pointer transition-colors ${
+                  lang === 'en' ? 'bg-white text-[#071b38]' : 'text-white/80 hover:text-white'
+                }`}
+              >
+                English
+              </button>
+              <button
+                type="button"
+                onClick={() => setLang('km')}
+                className={`px-3 py-1.5 rounded-10 text-[12px] font-semibold cursor-pointer transition-colors ${
+                  lang === 'km' ? 'bg-white text-[#071b38]' : 'text-white/80 hover:text-white'
+                }`}
+              >
+                ភាសាខ្មែរ
+              </button>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => startGuidedAdvisor(lang)}
+              disabled={guidedState.analyzing || guidedState.loadingQuestions}
+              className="inline-flex items-center gap-2 px-4 py-2 rounded-12 bg-[#00a3b3] hover:bg-[#008e9c] text-white text-[13px] font-semibold shadow-sm transition-colors cursor-pointer disabled:opacity-60"
+            >
+              <Compass className="size-4" />
+              {lang === 'km' ? 'ស្វែងរកជំនាញ & សាលា' : 'Find My Major & School'}
+            </button>
+
+            <button
+              type="button"
+              onClick={handleResetChat}
+              title="New conversation"
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-12 bg-white/10 hover:bg-white/20 text-white text-[13px] font-medium border border-white/15 cursor-pointer transition-colors"
+            >
+              <RotateCcw className="size-3.5" />
+              Reset
+            </button>
+          </div>
         </div>
       </section>
 
-      {/* Main Content Area */}
-      <div className="max-w-[1000px] mx-auto px-6 sm:px-12 py-10 flex flex-col gap-8 w-full flex-1">
-        
-        {!isCompleted ? (
-          /* Step-by-Step Wizard */
-          <div className="bg-white rounded-20 p-6 sm:p-10 border border-[#e2ebf3] shadow-card flex flex-col gap-8">
-            
-            {/* Step Progress Header */}
-            <div className="flex items-center justify-between border-b border-slate-100 pb-5">
-              <div className="flex items-center gap-2">
-                {[1, 2, 3, 4, 5].map((stepNum) => (
-                  <div
-                    key={stepNum}
-                    className={`size-8 rounded-full flex items-center justify-center font-bold text-[13px] transition-all ${
-                      currentStep === stepNum
-                        ? 'bg-[#006cf9] text-white shadow'
-                        : currentStep > stepNum
-                        ? 'bg-[#ddf8f8] text-[#00a3b3]'
-                        : 'bg-slate-100 text-slate-400'
-                    }`}
-                  >
-                    {stepNum}
-                  </div>
-                ))}
-              </div>
-              <span className="text-[13px] font-semibold text-[#637b97]">
-                Step {currentStep} of 5
+      {/* Main Chat Container */}
+      <div className="max-w-[1060px] mx-auto px-4 sm:px-8 py-6 w-full flex-1 flex flex-col">
+        <div className="bg-white rounded-20 border border-[#e2ebf3] shadow-card flex flex-col flex-1 overflow-hidden min-h-[600px]">
+          {/* Clickable Keyword Bar */}
+          <div className="bg-[#f8fbfe] border-b border-[#e2ebf3] px-5 py-3.5 flex flex-col gap-2">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[12px] font-bold text-[#637b97] uppercase tracking-wider flex items-center gap-1.5">
+                <MessageSquare className="size-3.5 text-[#006cf9]" />
+                Quick Keywords (click to ask or type your own below)
               </span>
+              {guidedState.active && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    setGuidedState((prev) => ({
+                      ...prev,
+                      active: false,
+                      selectedOption: null,
+                      customText: '',
+                    }))
+                  }
+                  className="text-[12px] font-semibold text-rose-600 hover:underline cursor-pointer"
+                >
+                  Exit Guided Mode
+                </button>
+              )}
             </div>
 
-            {/* Question Heading */}
-            <div className="flex flex-col gap-1.5">
-              <h2 className="text-[24px] sm:text-[28px] font-bold text-[#071b38]">
-                {question.title}
-              </h2>
-              <p className="text-[15px] text-[#637b97]">
-                {question.subtitle}
-              </p>
-            </div>
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                onClick={() => startGuidedAdvisor(lang)}
+                disabled={guidedState.analyzing || guidedState.loadingQuestions}
+                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-[#eaf7ff] border border-[#9cc5fb] text-[#006cf9] text-[12.5px] font-semibold hover:bg-[#dceeff] transition-colors cursor-pointer"
+              >
+                <Sparkles className="size-3.5" />
+                {lang === 'km'
+                  ? 'ចាប់ផ្តើមសំណួរណែនាំជំនាញ & សាលា'
+                  : 'Guided Major & School Match'}
+              </button>
 
-            {/* Answer Options Grid */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              {question.options.map((opt) => {
-                const isSelected = answers[currentStep] === opt.id;
-                return (
-                  <div
-                    key={opt.id}
-                    onClick={() => handleSelectOption(opt.id)}
-                    className={`p-5 rounded-16 border-2 transition-all cursor-pointer flex flex-col gap-1.5 ${
-                      isSelected
-                        ? 'border-[#006cf9] bg-[#eaf7ff]/60 shadow-sm'
-                        : 'border-[#e2ebf3] hover:border-slate-300 hover:bg-slate-50'
-                    }`}
-                  >
-                    <div className="flex items-center justify-between">
-                      <h4 className="text-[16px] font-bold text-[#071b38]">
-                        {opt.label}
-                      </h4>
-                      <div className={`size-5 rounded-full border-2 flex items-center justify-center ${
-                        isSelected ? 'border-[#006cf9] bg-[#006cf9]' : 'border-slate-300'
-                      }`}>
-                        {isSelected && <div className="size-2 rounded-full bg-white" />}
+              {keywords.map((kw) => (
+                <button
+                  key={kw.label}
+                  type="button"
+                  onClick={() => sendChatMessage(kw.prompt)}
+                  disabled={chatLoading || guidedState.analyzing}
+                  className="px-3.5 py-1.5 rounded-full bg-white border border-[#e2ebf3] text-[#071b38] text-[12.5px] font-medium hover:border-[#006cf9] hover:text-[#006cf9] transition-colors cursor-pointer disabled:opacity-50"
+                >
+                  {kw.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {/* Chat Thread */}
+          <div className="flex-1 overflow-y-auto p-5 sm:p-6 space-y-5 max-h-[540px]">
+            {messages.map((msg) => (
+              <div
+                key={msg.id}
+                className={`flex items-start gap-3 ${
+                  msg.role === 'user' ? 'flex-row-reverse' : ''
+                }`}
+              >
+                {/* Avatar */}
+                <div
+                  className={`size-9 rounded-full flex items-center justify-center shrink-0 shadow-xs ${
+                    msg.role === 'user'
+                      ? 'bg-[#006cf9] text-white'
+                      : msg.type === 'error'
+                        ? 'bg-rose-100 text-rose-600'
+                        : 'bg-[#eaf7ff] text-[#006cf9] border border-blue-100'
+                  }`}
+                >
+                  {msg.role === 'user' ? (
+                    <User className="size-4" />
+                  ) : msg.type === 'error' ? (
+                    <AlertCircle className="size-4" />
+                  ) : (
+                    <Bot className="size-4" />
+                  )}
+                </div>
+
+                {/* Bubble */}
+                {msg.type === 'recommendation' && msg.data ? (
+                  <div className="flex-1 max-w-[92%] space-y-5">
+                    {/* Diagnostic Header Card */}
+                    <div className="bg-gradient-to-r from-[#071b38] to-[#006cf9] text-white rounded-16 p-5 sm:p-6 shadow-sm">
+                      <div className="flex items-center gap-2 text-[#7ce8ff] text-[12px] font-bold uppercase tracking-wider">
+                        <CheckCircle2 className="size-4" />
+                        Personalized AI Major &amp; University Recommendation
                       </div>
+                      {msg.data.studentSummary && (
+                        <p className="mt-2.5 text-[14.5px] text-white/95 leading-relaxed">
+                          {msg.data.studentSummary}
+                        </p>
+                      )}
                     </div>
-                    <p className="text-[13px] text-[#637b97] leading-relaxed">
-                      {opt.desc}
+
+                    {/* Top Recommended Majors & Schools */}
+                    {Array.isArray(msg.data.topRecommendedMajors) && (
+                      <div className="space-y-4">
+                        <h4 className="text-[15px] font-bold text-[#071b38] flex items-center gap-2">
+                          <GraduationCap className="size-4 text-[#006cf9]" />
+                          Recommended Majors &amp; Universities for You
+                        </h4>
+
+                        {msg.data.topRecommendedMajors.map((major, mIdx) => (
+                          <div
+                            key={mIdx}
+                            className="bg-white rounded-16 border border-[#e2ebf3] p-5 shadow-xs space-y-4"
+                          >
+                            <div className="flex flex-wrap items-start justify-between gap-2">
+                              <div>
+                                <div className="flex items-center gap-2">
+                                  <BadgeTeal
+                                    label={`${major.matchPercentage || 90}% Match`}
+                                  />
+                                  <span className="text-[12px] font-semibold text-[#637b97]">
+                                    Option #{mIdx + 1}
+                                  </span>
+                                </div>
+                                <h5 className="mt-1.5 text-[18px] font-bold text-[#071b38]">
+                                  {major.majorName}
+                                </h5>
+                                {major.tagline && (
+                                  <p className="text-[13.5px] text-[#006cf9] font-medium mt-0.5">
+                                    {major.tagline}
+                                  </p>
+                                )}
+                              </div>
+
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  sendChatMessage(
+                                    `Tell me more about ${major.majorName} in Cambodia: curriculum, difficulty, and entry requirements.`
+                                  )
+                                }
+                                className="px-3 py-1.5 rounded-10 bg-[#eaf7ff] text-[#006cf9] text-[12px] font-semibold hover:bg-blue-100 cursor-pointer transition-colors"
+                              >
+                                Ask AI about this major
+                              </button>
+                            </div>
+
+                            {/* Alignment Reasons */}
+                            {major.alignmentAnalysis && (
+                              <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-[12.5px]">
+                                {major.alignmentAnalysis.hobbiesFit && (
+                                  <div className="bg-[#f8fbfe] rounded-12 p-3 border border-[#e2ebf3]">
+                                    <span className="font-bold text-[#071b38] block mb-0.5">
+                                      Interests Fit
+                                    </span>
+                                    <p className="text-[#637b97]">
+                                      {major.alignmentAnalysis.hobbiesFit}
+                                    </p>
+                                  </div>
+                                )}
+                                {major.alignmentAnalysis.academicsFit && (
+                                  <div className="bg-[#f8fbfe] rounded-12 p-3 border border-[#e2ebf3]">
+                                    <span className="font-bold text-[#071b38] block mb-0.5">
+                                      Academics Fit
+                                    </span>
+                                    <p className="text-[#637b97]">
+                                      {major.alignmentAnalysis.academicsFit}
+                                    </p>
+                                  </div>
+                                )}
+                                {major.alignmentAnalysis.careerFit && (
+                                  <div className="bg-[#f8fbfe] rounded-12 p-3 border border-[#e2ebf3]">
+                                    <span className="font-bold text-[#071b38] block mb-0.5">
+                                      Career Fit
+                                    </span>
+                                    <p className="text-[#637b97]">
+                                      {major.alignmentAnalysis.careerFit}
+                                    </p>
+                                  </div>
+                                )}
+                              </div>
+                            )}
+
+                            {/* Recommended Cambodian Universities */}
+                            {Array.isArray(major.recommendedCambodianUniversities) &&
+                              major.recommendedCambodianUniversities.length > 0 && (
+                                <div className="space-y-2.5">
+                                  <span className="text-[12px] font-bold text-[#637b97] uppercase tracking-wider flex items-center gap-1.5">
+                                    <Building2 className="size-3.5 text-[#00a3b3]" />
+                                    Suggested Schools to Decide
+                                  </span>
+                                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                                    {major.recommendedCambodianUniversities.map(
+                                      (uni, uIdx) => (
+                                        <div
+                                          key={uIdx}
+                                          className="rounded-12 border border-[#e2ebf3] bg-[#f8fbfe] p-3.5 flex flex-col justify-between gap-2.5"
+                                        >
+                                          <div>
+                                            <h6 className="text-[14px] font-bold text-[#071b38]">
+                                              {uni.name}
+                                            </h6>
+                                            {uni.curriculumHighlight && (
+                                              <p className="text-[12.5px] text-[#637b97] mt-1">
+                                                {uni.curriculumHighlight}
+                                              </p>
+                                            )}
+                                            {uni.scholarshipOpportunities && (
+                                              <p className="text-[12px] text-[#00a3b3] font-medium mt-1">
+                                                Scholarship: {uni.scholarshipOpportunities}
+                                              </p>
+                                            )}
+                                          </div>
+                                          <div className="flex flex-wrap gap-2 pt-1">
+                                            <button
+                                              type="button"
+                                              onClick={() => handleExploreSchool(uni.name)}
+                                              className="inline-flex items-center gap-1 text-[12px] font-semibold text-[#006cf9] hover:underline cursor-pointer"
+                                            >
+                                              View school
+                                              <ArrowRight className="size-3" />
+                                            </button>
+                                            <span className="text-slate-300">·</span>
+                                            <button
+                                              type="button"
+                                              onClick={() =>
+                                                sendChatMessage(
+                                                  `Tell me about studying ${major.majorName} at ${uni.name}: tuition, admission steps, and scholarships.`
+                                                )
+                                              }
+                                              className="text-[12px] font-semibold text-[#071b38] hover:text-[#006cf9] cursor-pointer"
+                                            >
+                                              Ask AI
+                                            </button>
+                                          </div>
+                                        </div>
+                                      )
+                                    )}
+                                  </div>
+                                </div>
+                              )}
+
+                            {/* Career Roles & Preparation */}
+                            {(major.careerOpportunities?.length > 0 ||
+                              major.preparationAdvice) && (
+                              <div className="pt-2 border-t border-slate-100 flex flex-col gap-2 text-[12.5px]">
+                                {major.careerOpportunities?.length > 0 && (
+                                  <div className="flex flex-wrap items-center gap-1.5">
+                                    <span className="font-semibold text-[#071b38]">
+                                      Careers:
+                                    </span>
+                                    {major.careerOpportunities.map((role) => (
+                                      <BadgeInfo key={role} label={role} />
+                                    ))}
+                                  </div>
+                                )}
+                                {major.preparationAdvice && (
+                                  <p className="text-[#637b97]">
+                                    <strong className="text-[#071b38]">Prep Tip:</strong>{' '}
+                                    {major.preparationAdvice}
+                                  </p>
+                                )}
+                              </div>
+                            )}
+                          </div>
+                        ))}
+                      </div>
+                    )}
+
+                    {/* Alternative Majors, BacII Advice, Action Plan */}
+                    {(msg.data.bacIIAdvice ||
+                      msg.data.actionPlan?.length > 0 ||
+                      msg.data.alternativeMajors?.length > 0) && (
+                      <div className="bg-[#f8fbfe] rounded-16 border border-[#e2ebf3] p-4 space-y-3 text-[13px]">
+                        {msg.data.alternativeMajors?.length > 0 && (
+                          <div>
+                            <strong className="text-[#071b38] block mb-1">
+                              Alternative Options to Consider:
+                            </strong>
+                            <ul className="space-y-1 text-[#637b97]">
+                              {msg.data.alternativeMajors.map((alt, idx) => (
+                                <li key={idx}>
+                                  • <strong className="text-[#071b38]">{alt.majorName}:</strong>{' '}
+                                  {alt.whyConsider}
+                                </li>
+                              ))}
+                            </ul>
+                          </div>
+                        )}
+                        {msg.data.bacIIAdvice && (
+                          <p className="text-[#637b97]">
+                            <strong className="text-[#071b38]">BacII Advice:</strong>{' '}
+                            {msg.data.bacIIAdvice}
+                          </p>
+                        )}
+                        {msg.data.actionPlan?.length > 0 && (
+                          <div>
+                            <strong className="text-[#071b38] block mb-1">
+                              Your Next Steps:
+                            </strong>
+                            <ol className="list-decimal list-inside space-y-1 text-[#637b97]">
+                              {msg.data.actionPlan.map((step, idx) => (
+                                <li key={idx}>{step}</li>
+                              ))}
+                            </ol>
+                          </div>
+                        )}
+                      </div>
+                    )}
+
+                    <p className="text-[12.5px] text-[#637b97] italic">
+                      Want help deciding between these majors or universities? Ask me a follow-up question right below!
                     </p>
                   </div>
-                );
-              })}
-            </div>
-
-            {/* Controls */}
-            <div className="flex items-center justify-between pt-4 border-t border-slate-100">
-              <Button
-                label="← Back"
-                style="Secondary"
-                disabled={currentStep === 1}
-                onClick={handlePrev}
-                className="px-6 py-2.5 text-[14px]"
-              />
-
-              <Button
-                label={currentStep === 5 ? "Generate My Results  ✨" : "Next Step  →"}
-                style="Primary"
-                disabled={!answers[currentStep]}
-                onClick={handleNext}
-                className="px-8 py-3 text-[15px]"
-              />
-            </div>
-
-          </div>
-        ) : (
-          /* Results View (AI Guidance · Results) */
-          <div className="flex flex-col gap-8 animate-fadeIn">
-            
-            {/* Recommendation Match Summary */}
-            <div className="bg-gradient-to-r from-[#006cf9] to-[#00a9b6] rounded-20 p-8 text-white shadow-card flex flex-col md:flex-row items-center justify-between gap-6">
-              <div className="flex flex-col gap-2">
-                <span className="bg-white/20 text-white px-3 py-1 rounded-8 text-[12px] font-bold tracking-wider uppercase w-fit">
-                  AI MATCH SCORE: 96%
-                </span>
-                <h2 className="text-[28px] sm:text-[34px] font-bold leading-tight">
-                  Your Ideal Path: Computer Science & Digital Tech
-                </h2>
-                <p className="text-white/90 text-[15px] max-w-[620px] leading-relaxed">
-                  Based on your affinity for logic, desire for high-growth tech careers, and practical hands-on laboratories, software and digital engineering represent your strongest trajectory in Cambodia.
-                </p>
-              </div>
-              <Button
-                label="Retake Guidance"
-                style="Secondary"
-                className="bg-white text-[#006cf9] hover:bg-slate-100 px-6 py-3 text-[14px] shrink-0"
-                onClick={handleRestart}
-              />
-            </div>
-
-            {/* Recommended Majors */}
-            <div className="flex flex-col gap-4">
-              <h3 className="text-[22px] font-bold text-[#071b38]">
-                Recommended Majors for You
-              </h3>
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
-                {majorsData.slice(0, 3).map((m) => (
-                  <div key={m.id} className="bg-white rounded-16 p-5 border border-[#e2ebf3] shadow-card flex flex-col justify-between">
-                    <div>
-                      <BadgeTeal label="Top Match" className="mb-2" />
-                      <h4 className="text-[17px] font-bold text-[#071b38] mb-1">{m.name}</h4>
-                      <p className="text-[13px] text-[#006cf9] font-semibold mb-2">{m.degree}</p>
-                      <p className="text-[13px] text-[#637b97] line-clamp-3">{m.description}</p>
-                    </div>
-                    <Button
-                      label="View Curriculum"
-                      style="Secondary"
-                      className="mt-4 py-2 text-[13px] rounded-10"
-                      onClick={() => openModal('major-detail', m)}
-                    />
+                ) : (
+                  <div
+                    className={`max-w-[82%] rounded-16 px-4 py-3 ${
+                      msg.role === 'user'
+                        ? 'bg-[#006cf9] text-white'
+                        : msg.type === 'error'
+                          ? 'bg-rose-50 border border-rose-200 text-rose-700'
+                          : 'bg-[#f8fbfe] border border-[#e2ebf3] text-[#071b38]'
+                    }`}
+                  >
+                    {msg.role === 'user' ? (
+                      <p className="text-[14px] leading-relaxed whitespace-pre-wrap">
+                        {msg.text}
+                      </p>
+                    ) : (
+                      <FormattedMarkdown content={msg.text} />
+                    )}
                   </div>
-                ))}
+                )}
               </div>
-            </div>
+            ))}
 
-            {/* Matched Universities */}
-            <div className="flex flex-col gap-4">
-              <h3 className="text-[22px] font-bold text-[#071b38]">
-                Best-Fitting Universities in Cambodia
-              </h3>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
-                {universitiesData.slice(0, 2).map((u) => (
-                  <div key={u.id} className="bg-white rounded-16 p-5 border border-[#e2ebf3] shadow-card flex gap-4 items-center">
-                    <img src={u.image} alt={u.name} className="size-20 rounded-12 object-cover shrink-0" />
-                    <div className="flex-1 min-w-0">
-                      <BadgeInfo label={u.ranking} className="mb-1" />
-                      <h4 className="text-[16px] font-bold text-[#071b38] truncate">{u.name}</h4>
-                      <p className="text-[13px] text-[#637b97] truncate">{u.location}</p>
+            {/* Guided Question Interactive Selector inside the Chat */}
+            {guidedState.active &&
+              !guidedState.loadingQuestions &&
+              !guidedState.analyzing &&
+              currentGuidedQuestion && (
+                <div className="ml-12 bg-[#f8fbfe] rounded-16 border border-[#9cc5fb] p-4 space-y-3 shadow-xs">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-[12px] font-bold text-[#006cf9] uppercase tracking-wider">
+                      Select an answer or write your own below (Step{' '}
+                      {guidedState.currentIndex + 1} / {guidedState.questions.length})
+                    </span>
+                    {guidedState.answers.length > 0 && (
                       <button
-                        onClick={() => navigateTo('university-detail', u.id)}
-                        className="text-[13px] font-bold text-[#006cf9] hover:underline mt-1 block"
+                        type="button"
+                        onClick={() => submitGuidedAnswer({ forceFinish: true })}
+                        className="px-3 py-1 rounded-10 bg-[#00a3b3] text-white text-[12px] font-semibold hover:bg-[#008e9c] cursor-pointer transition-colors"
                       >
-                        Explore Campus →
+                        Get Major &amp; School Suggestions Now →
                       </button>
-                    </div>
+                    )}
                   </div>
-                ))}
-              </div>
-            </div>
 
-            {/* Applicable Scholarships */}
-            <div className="bg-[#f8fbfe] rounded-20 p-6 border border-[#e2ebf3] flex flex-col gap-4">
-              <h3 className="text-[20px] font-bold text-[#071b38]">
-                Relevant Scholarships You Qualify For
-              </h3>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                {scholarshipsData.slice(0, 2).map((s) => (
-                  <div key={s.id} className="bg-white p-4 rounded-14 border border-[#e2ebf3] flex items-center justify-between">
-                    <div>
-                      <h5 className="text-[15px] font-bold text-[#071b38]">{s.title}</h5>
-                      <p className="text-[12.5px] text-[#00a3b3]">{s.coverage}</p>
-                    </div>
-                    <Button
-                      label="View"
-                      style="Secondary"
-                      className="py-1.5 px-3 text-[13px]"
-                      onClick={() => openModal('scholarship-detail', s)}
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    {currentGuidedQuestion.options.map((opt) => {
+                      const isSelected = guidedState.selectedOption?.id === opt.id;
+                      return (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          onClick={() =>
+                            setGuidedState((prev) => ({
+                              ...prev,
+                              selectedOption: isSelected ? null : opt,
+                            }))
+                          }
+                          className={`text-left px-3.5 py-2.5 rounded-12 border text-[13px] transition-all cursor-pointer flex items-start gap-2.5 ${
+                            isSelected
+                              ? 'border-[#006cf9] bg-[#eaf7ff] text-[#071b38] font-semibold shadow-2xs'
+                              : 'border-[#e2ebf3] bg-white text-[#071b38] hover:border-[#9cc5fb]'
+                          }`}
+                        >
+                          <span
+                            className={`mt-0.5 size-4 rounded-full border flex items-center justify-center shrink-0 ${
+                              isSelected
+                                ? 'border-[#006cf9] bg-[#006cf9] text-white'
+                                : 'border-slate-300'
+                            }`}
+                          >
+                            {isSelected && <Check className="size-2.5" />}
+                          </span>
+                          <span>{opt.text}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  {/* Custom Written Answer + Submit */}
+                  <div className="flex flex-col sm:flex-row gap-2 pt-1">
+                    <input
+                      type="text"
+                      value={guidedState.customText}
+                      onChange={(e) =>
+                        setGuidedState((prev) => ({ ...prev, customText: e.target.value }))
+                      }
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          e.preventDefault();
+                          if (
+                            guidedState.selectedOption ||
+                            guidedState.customText.trim()
+                          ) {
+                            submitGuidedAnswer();
+                          }
+                        }
+                      }}
+                      placeholder={
+                        currentGuidedQuestion.customPlaceholder ||
+                        'Or write your own answer / add extra details...'
+                      }
+                      className="flex-1 bg-white border border-[#e2ebf3] rounded-12 px-3.5 py-2 text-[13.5px] text-[#071b38] focus:outline-none focus:border-[#006cf9]"
                     />
+                    <button
+                      type="button"
+                      disabled={
+                        !guidedState.selectedOption && !guidedState.customText.trim()
+                      }
+                      onClick={() => submitGuidedAnswer()}
+                      className="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-12 bg-[#006cf9] hover:bg-[#005ad4] text-white text-[13px] font-semibold cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed transition-colors shrink-0"
+                    >
+                      <span>
+                        {guidedState.currentIndex + 1 === guidedState.questions.length
+                          ? 'Submit & Suggest Majors'
+                          : 'Submit Answer'}
+                      </span>
+                      <ArrowRight className="size-3.5" />
+                    </button>
                   </div>
-                ))}
+                </div>
+              )}
+
+            {/* Loading Indicator */}
+            {(chatLoading || guidedState.loadingQuestions || guidedState.analyzing) && (
+              <div className="flex items-start gap-3">
+                <div className="size-9 rounded-full bg-[#eaf7ff] text-[#006cf9] border border-blue-100 flex items-center justify-center shrink-0">
+                  <Bot className="size-4" />
+                </div>
+                <div className="bg-[#f8fbfe] border border-[#e2ebf3] rounded-16 px-4 py-3 text-[13.5px] text-[#637b97] flex items-center gap-2">
+                  <Loader2 className="size-4 animate-spin text-[#006cf9]" />
+                  <span>
+                    {guidedState.analyzing
+                      ? 'Analyzing your answers to recommend the best majors and universities...'
+                      : guidedState.loadingQuestions
+                        ? 'Preparing guided assessment questions...'
+                        : 'EduPath AI is thinking...'}
+                  </span>
+                </div>
               </div>
-            </div>
+            )}
 
+            <div ref={messagesEndRef} />
           </div>
-        )}
 
+          {/* Chat Input Bar */}
+          <form
+            onSubmit={handleMainInputSubmit}
+            className="border-t border-[#e2ebf3] bg-white p-4 flex items-center gap-3"
+          >
+            <input
+              ref={inputRef}
+              type="text"
+              value={inputText}
+              onChange={(e) => setInputText(e.target.value)}
+              placeholder={
+                guidedState.active
+                  ? 'Write your own answer for this question (or pick an option above)...'
+                  : lang === 'km'
+                    ? 'សរសេរសំណួរ ឬពាក្យគន្លឹះ (ឧ. Computer Science, ITC, អាហារូបករណ៍)...'
+                    : 'Type a message or keyword (e.g. Computer Science, ITC, scholarships, BacII grade B)...'
+              }
+              className="flex-1 border border-[#e2ebf3] rounded-14 px-4 py-3 text-[14px] text-[#071b38] placeholder:text-[#94a3b8] focus:outline-none focus:border-[#006cf9] focus:ring-2 focus:ring-[#006cf9]/15"
+            />
+            <button
+              type="submit"
+              disabled={
+                chatLoading ||
+                guidedState.analyzing ||
+                guidedState.loadingQuestions ||
+                !inputText.trim()
+              }
+              className="inline-flex items-center gap-2 px-5 py-3 rounded-14 bg-[#006cf9] hover:bg-[#005ad4] text-white text-[14px] font-semibold shadow-sm transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed shrink-0"
+            >
+              <Send className="size-4" />
+              <span>Send</span>
+            </button>
+          </form>
+        </div>
       </div>
     </div>
   );

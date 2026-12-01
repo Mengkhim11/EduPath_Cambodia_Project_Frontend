@@ -4,7 +4,7 @@ import { BadgeTeal } from './Badge';
 import { Button } from './Button';
 
 export function BannerAiGuidance({ className = "" }) {
-  const { navigateTo } = useApp();
+  const { openAiGuidance } = useApp();
 
   const examplePrompts = [
     "Which majors suit my interests?",
@@ -41,13 +41,13 @@ export function BannerAiGuidance({ className = "" }) {
             label="Start AI Guidance  →"
             style="Primary"
             className="px-6 py-3 text-[15px]"
-            onClick={() => navigateTo('guidance')}
+            onClick={() => openAiGuidance()}
           />
           <Button
             label="Try a Quick Quiz"
             style="Secondary"
             className="px-6 py-3 text-[15px]"
-            onClick={() => navigateTo('guidance')}
+            onClick={() => openAiGuidance({ startAssessment: true })}
           />
         </div>
       </div>
@@ -61,7 +61,7 @@ export function BannerAiGuidance({ className = "" }) {
         {examplePrompts.map((prompt, idx) => (
           <div
             key={idx}
-            onClick={() => navigateTo('guidance')}
+            onClick={() => openAiGuidance({ prompt })}
             className="bg-[#eaf7ff] hover:bg-blue-100/70 cursor-pointer transition-colors rounded-12 p-2.5 flex items-start gap-2.5 text-left group"
           >
             <div className="size-[18px] shrink-0 mt-0.5">
