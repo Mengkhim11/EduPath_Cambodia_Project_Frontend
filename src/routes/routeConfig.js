@@ -93,6 +93,13 @@ export const ROUTE_CONFIG = {
     label: 'Verify Email',
     title: 'Verify Email · EduPath Cambodia',
   },
+  'reset-password': {
+    path: '/reset-password',
+    protected: false,
+    authOnly: false,
+    label: 'Set New Password',
+    title: 'Reset Password · EduPath Cambodia',
+  },
 };
 
 export function isAuthPage(page) {
@@ -137,6 +144,7 @@ export function parsePathToRoute(pathname = '/') {
   if (lowerPath === '/signup') return { page: 'signup', universityId: null };
   if (lowerPath === '/forgot-password') return { page: 'forgot-password', universityId: null };
   if (lowerPath === '/verify-email') return { page: 'verify-email', universityId: null };
+  if (lowerPath === '/reset-password') return { page: 'reset-password', universityId: null };
   if (lowerPath === '/universities') return { page: 'universities', universityId: null };
 
   const uniMatch = cleanPath.match(/^\/universities\/([^/]+)$/i);
@@ -164,7 +172,13 @@ export function sanitizeRedirectPath(rawRedirect) {
 
   const pathname = trimmed.split('?')[0].split('#')[0];
   const parsed = parsePathToRoute(pathname);
-  if (isAuthPage(parsed.page) || parsed.page === 'verify-email') return null;
+  if (
+    isAuthPage(parsed.page) ||
+    parsed.page === 'verify-email' ||
+    parsed.page === 'reset-password'
+  ) {
+    return null;
+  }
 
   return getPathForRoute(parsed.page, parsed.universityId);
 }
@@ -191,9 +205,17 @@ export function extractTokenFromSearch(search = '') {
   return trimmed || null;
 }
 
-export function buildVerifyEmailUrl(token = null) {
-  const basePath = getPathForRoute('verify-email');
+function buildTokenUrl(page, token = null) {
+  const basePath = getPathForRoute(page);
   const trimmed = typeof token === 'string' ? token.trim() : '';
   if (!trimmed) return basePath;
   return `${basePath}?token=${encodeURIComponent(trimmed)}`;
+}
+
+export function buildVerifyEmailUrl(token = null) {
+  return buildTokenUrl('verify-email', token);
+}
+
+export function buildResetPasswordUrl(token = null) {
+  return buildTokenUrl('reset-password', token);
 }
