@@ -1,45 +1,13 @@
-const API_BASE_URL = (
-  import.meta.env.VITE_API_BASE_URL ||
-  import.meta.env.VITE_API_URL ||
-  'http://localhost:5000/api'
-).replace(/\/+$/, '');
+import api from './api';
 
 const GOOGLE_GSI_SCRIPT_SRC = 'https://accounts.google.com/gsi/client?hl=en';
 let gsiScriptPromise = null;
 
 async function apiPost(path, body, { includeCredentials = false } = {}) {
-  let response;
-  try {
-    response = await fetch(`${API_BASE_URL}${path}`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Accept: 'application/json',
-      },
-      credentials: includeCredentials ? 'include' : 'same-origin',
-      body: body !== undefined ? JSON.stringify(body) : undefined,
-    });
-  } catch {
-    const networkError = new Error(
-      'Unable to reach the EduPath server. Please make sure the backend server is running.'
-    );
-    networkError.isNetworkError = true;
-    throw networkError;
-  }
-
-  let data = null;
-  try {
-    data = await response.json();
-  } catch {
-    data = null;
-  }
-
-  if (!response.ok) {
-    const error = new Error(data?.message || `Request failed (${response.status})`);
-    error.status = response.status;
-    throw error;
-  }
-
+  const { data } = await api.post(path, body, {
+    withCredentials: includeCredentials,
+    auth: false,
+  });
   return data;
 }
 

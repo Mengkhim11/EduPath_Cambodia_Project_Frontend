@@ -1,4 +1,4 @@
-import { apiRequest } from './apiClient';
+import api from './api';
 
 const DEFAULT_ADMISSION_STEPS = [
   {
@@ -77,24 +77,25 @@ export function normalizeUniversity(uni) {
 
 export const universityService = {
   async getAll(params) {
-    const res = await apiRequest('/universities', { params });
+    const { data: res } = await api.get('/universities', { params });
     return {
       ...res,
       data: (res?.data || []).map(normalizeUniversity),
     };
   },
   async getFilters() {
-    return apiRequest('/universities/filters');
+    const { data } = await api.get('/universities/filters');
+    return data;
   },
   async getById(id) {
-    const res = await apiRequest(`/universities/${id}`);
+    const { data: res } = await api.get(`/universities/${id}`);
     return {
       ...res,
       data: normalizeUniversity(res?.data),
     };
   },
   async getHomepage(limit = 4) {
-    const res = await apiRequest('/homepage', { params: { limit } });
+    const { data: res } = await api.get('/homepage', { params: { limit } });
     return {
       ...res,
       data: {

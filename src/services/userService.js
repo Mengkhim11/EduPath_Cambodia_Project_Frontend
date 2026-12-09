@@ -1,10 +1,20 @@
-import { apiRequest } from './apiClient';
+import api from './api';
 
 export const userService = {
-  getUserProfile: () => apiRequest('/users/profile', { auth: true }),
-  updateUserProfile: (data) =>
-    apiRequest('/users/profile', { method: 'PATCH', body: data, auth: true }),
-  getStudentProfile: () => apiRequest('/students/profile', { auth: true }),
-  updateStudentProfile: (data) =>
-    apiRequest('/students/profile', { method: 'PATCH', body: data, auth: true }),
+  getUserProfile: async () => {
+    const { data } = await api.get('/users/profile');
+    return data;
+  },
+  updateUserProfile: async (payload) => {
+    const { data } = await api.patch('/users/profile', payload);
+    return data;
+  },
+  getStudentProfile: async () => {
+    const { data } = await api.get('/students/profile');
+    return data;
+  },
+  updateStudentProfile: async (payload) => {
+    const { data } = await api.patch('/students/profile', payload);
+    return data;
+  },
 };
