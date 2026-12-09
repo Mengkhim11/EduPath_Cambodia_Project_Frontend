@@ -17,6 +17,7 @@ import { FavoritesPage } from './pages/FavoritesPage';
 import { AdminDashboardPage } from './pages/AdminDashboardPage';
 import { AuthPage } from './pages/AuthPage';
 import { VerifyEmailPage } from './pages/VerifyEmailPage';
+import { ResetPasswordPage } from './pages/ResetPasswordPage';
 
 function AppContent() {
   const { currentPage } = useApp();
@@ -25,6 +26,15 @@ function AppContent() {
     return (
       <div className="min-h-screen bg-[#f8fbfe] text-[#071b38]">
         <VerifyEmailPage />
+        <Modal />
+      </div>
+    );
+  }
+
+  if (currentPage === 'reset-password') {
+    return (
+      <div className="min-h-screen bg-[#f8fbfe] text-[#071b38]">
+        <ResetPasswordPage />
         <Modal />
       </div>
     );

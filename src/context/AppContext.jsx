@@ -2,6 +2,7 @@ import React, { createContext, useContext, useState, useEffect, useCallback, use
 import { logoutSession } from '../services/authClient';
 import {
   buildAuthUrl,
+  buildResetPasswordUrl,
   buildVerifyEmailUrl,
   extractRedirectFromSearch,
   extractTokenFromSearch,
@@ -97,6 +98,7 @@ function resolveInitialNavigation(initialUser) {
       urlQueryRedirect: null,
       authNotice: null,
       verifyToken: null,
+      resetToken: null,
       urlToSync: null,
     };
   }
@@ -115,6 +117,7 @@ function resolveInitialNavigation(initialUser) {
       urlQueryRedirect: targetPath,
       authNotice: `Please sign in to access ${getRouteLabel(parsed.page)}.`,
       verifyToken: null,
+      resetToken: null,
       urlToSync: buildAuthUrl('login', targetPath),
     };
   }
@@ -127,6 +130,7 @@ function resolveInitialNavigation(initialUser) {
       urlQueryRedirect: null,
       authNotice: null,
       verifyToken: null,
+      resetToken: null,
       urlToSync: '/',
     };
   }
@@ -141,6 +145,7 @@ function resolveInitialNavigation(initialUser) {
       urlQueryRedirect: null,
       authNotice: null,
       verifyToken: null,
+      resetToken: null,
       urlToSync: dest,
     };
   }
@@ -149,7 +154,9 @@ function resolveInitialNavigation(initialUser) {
     ? buildAuthUrl(parsed.page, queryRedirect)
     : parsed.page === 'verify-email'
       ? buildVerifyEmailUrl(queryToken)
-      : getPathForRoute(parsed.page, parsed.universityId);
+      : parsed.page === 'reset-password'
+        ? buildResetPasswordUrl(queryToken)
+        : getPathForRoute(parsed.page, parsed.universityId);
 
   const currentFull = `${pathname}${search}`;
   return {
@@ -162,6 +169,7 @@ function resolveInitialNavigation(initialUser) {
         ? `Please sign in to access ${getRouteLabel(parsePathToRoute(queryRedirect).page)}.`
         : null,
     verifyToken: parsed.page === 'verify-email' ? queryToken : null,
+    resetToken: parsed.page === 'reset-password' ? queryToken : null,
     urlToSync: currentFull !== canonicalPath ? canonicalPath : null,
   };
 }
@@ -189,6 +197,7 @@ export function AppProvider({ children }) {
   );
   const [authRedirectNotice, setAuthRedirectNotice] = useState(initialNavRef.current.authNotice);
   const [verifyToken, setVerifyToken] = useState(initialNavRef.current.verifyToken);
+  const [resetToken, setResetToken] = useState(initialNavRef.current.resetToken);
 
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedLocation, setSelectedLocation] = useState('All locations');
@@ -401,7 +410,8 @@ export function AppProvider({ children }) {
           nextQueryRedirect = explicitRedirect;
         } else if (!isAuthPage(currentPageRef.current)) {
           nextRedirectTarget =
-            currentPageRef.current === 'verify-email'
+            currentPageRef.current === 'verify-email' ||
+            currentPageRef.current === 'reset-password'
               ? '/'
               : getPathForRoute(currentPageRef.current, selectedUniRef.current);
           nextQueryRedirect = null;
@@ -417,6 +427,7 @@ export function AppProvider({ children }) {
         setRedirectTarget(nextRedirectTarget);
         setUrlQueryRedirect(nextQueryRedirect);
         setVerifyToken(null);
+        setResetToken(null);
         if (nextNotice !== undefined) {
           setAuthRedirectNotice(nextNotice);
         }
@@ -434,10 +445,13 @@ export function AppProvider({ children }) {
       }
 
       const nextVerifyToken = page === 'verify-email' ? (options.token ?? null) : null;
+      const nextResetToken = page === 'reset-password' ? (options.token ?? null) : null;
       const targetUrl =
         page === 'verify-email'
           ? buildVerifyEmailUrl(nextVerifyToken)
-          : getPathForRoute(page, nextUni);
+          : page === 'reset-password'
+            ? buildResetPasswordUrl(nextResetToken)
+            : getPathForRoute(page, nextUni);
 
       redirectTargetRef.current = null;
       urlQueryRedirectRef.current = null;
@@ -447,6 +461,7 @@ export function AppProvider({ children }) {
       setUrlQueryRedirect(null);
       setAuthRedirectNotice(null);
       setVerifyToken(nextVerifyToken);
+      setResetToken(nextResetToken);
       setCurrentPage(page);
       syncHistoryUrl(targetUrl, replace);
       window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -542,6 +557,7 @@ export function AppProvider({ children }) {
       setRedirectTarget(isAuthPage(parsed.page) ? queryRedirect : null);
       setUrlQueryRedirect(isAuthPage(parsed.page) ? queryRedirect : null);
       setVerifyToken(parsed.page === 'verify-email' ? extractTokenFromSearch(search) : null);
+      setResetToken(parsed.page === 'reset-password' ? extractTokenFromSearch(search) : null);
       setAuthRedirectNotice(
         isAuthPage(parsed.page) && queryRedirect
           ? `Please sign in to access ${getRouteLabel(parsePathToRoute(queryRedirect).page)}.`
@@ -668,6 +684,7 @@ export function AppProvider({ children }) {
         redirectTarget,
         authRedirectNotice,
         verifyToken,
+        resetToken,
         selectedUniversityId,
         setSelectedUniversityId,
         searchQuery,

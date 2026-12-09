@@ -23,6 +23,18 @@ export function requestPasswordReset({ email }) {
   return apiPost('/auth/forgot-password', { email });
 }
 
+export function resetPassword({ token, newPassword, confirmPassword }) {
+  const normalizedToken = typeof token === 'string' ? token.trim() : '';
+  if (!normalizedToken) {
+    return Promise.reject(new Error('Reset token is missing from the link.'));
+  }
+  return apiPost('/auth/reset-password', {
+    token: normalizedToken,
+    newPassword,
+    confirmPassword,
+  });
+}
+
 const verifyEmailRequestCache = new Map();
 
 export function verifyEmailToken(token, { force = false } = {}) {
