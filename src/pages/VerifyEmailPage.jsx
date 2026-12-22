@@ -4,12 +4,12 @@ import {
   ArrowLeft,
   ArrowRight,
   CheckCircle2,
-  Loader2,
   MailCheck,
   RefreshCw,
   ShieldCheck,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
+import { Spinner } from '../components/Loading';
 import { verifyEmailToken } from '../services/authClient';
 import { extractTokenFromSearch } from '../routes/routeConfig';
 
@@ -95,11 +95,11 @@ export function VerifyEmailPage() {
           {status === 'loading' && (
             <>
               <div className="size-16 rounded-full bg-[#eaf7ff] text-[#006cf9] flex items-center justify-center">
-                <Loader2 className="size-8 animate-spin" />
+                <Spinner className="size-8" />
               </div>
               <div>
                 <h1 className="text-[24px] font-bold text-[#071b38] tracking-tight">
-                  Verifying your email...
+                  <span role="status">Verifying your email…</span>
                 </h1>
                 <p className="text-[14.5px] text-[#637b97] mt-2 leading-relaxed max-w-[380px]">
                   Please wait a moment while we confirm your verification link and activate your

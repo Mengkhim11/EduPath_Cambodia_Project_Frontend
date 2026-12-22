@@ -3,6 +3,7 @@ import { useApp } from '../context/AppContext';
 import { CardUniversity } from '../components/CardUniversity';
 import { BannerAiGuidance } from '../components/BannerAiGuidance';
 import { Button } from '../components/Button';
+import { CatalogLoading } from '../components/Loading';
 import { universityService } from '../services/universityService';
 
 const PAGE_SIZE = 12;
@@ -136,7 +137,7 @@ export function UniversitiesPage() {
           </p>
         </div>
 
-        {loadError ? (
+        {loadError && (
           <div role="alert" className="rounded-16 border border-[#e2ebf3] bg-white p-8 text-center">
             <p className="mb-4 text-sm text-[#637b97]">{loadError}</p>
             <Button label="Try again" onClick={() => {
@@ -144,12 +145,11 @@ export function UniversitiesPage() {
               setAttempt((value) => value + 1);
             }} />
           </div>
-        ) : !directory ? (
-          <p role="status" className="py-8 text-center text-[#637b97]">Loading universities…</p>
-        ) : null}
+        )}
 
         {/* Directory Cards Grid */}
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
+          {!directory && !loadError && <CatalogLoading label="universities" kind="university" count={PAGE_SIZE} />}
           {visibleUniversities.map((uni) => (
             <CardUniversity key={uni.id} university={uni} />
           ))}

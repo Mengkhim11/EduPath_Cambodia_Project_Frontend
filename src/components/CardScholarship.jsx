@@ -1,11 +1,11 @@
 import React from 'react';
 import { useApp } from '../context/AppContext';
+import { FavoriteButton } from './FavoriteButton';
 import { BadgeTeal } from './Badge';
 import { Button } from './Button';
 
 export function CardScholarship({ scholarship }) {
-  const { openModal, isFavorite, toggleFavorite } = useApp();
-  const saved = isFavorite('scholarships', scholarship.id);
+  const { openModal } = useApp();
 
   return (
     <div className="bg-white rounded-16 border border-[#e2ebf3] shadow-card hover:shadow-lg transition-all duration-300 flex flex-col overflow-hidden group">
@@ -17,24 +17,7 @@ export function CardScholarship({ scholarship }) {
           <BadgeTeal label={scholarship.badge || "Tuition support"} />
         </div>
 
-        {/* Favorite Bookmark */}
-        <button
-          onClick={(e) => {
-            e.stopPropagation();
-            toggleFavorite('scholarships', scholarship.id, scholarship.title);
-          }}
-          title={saved ? "Remove from saved" : "Save scholarship"}
-          className="absolute top-3 right-3 size-8 rounded-full bg-white/90 backdrop-blur-sm shadow flex items-center justify-center hover:scale-110 active:scale-95 transition-all cursor-pointer"
-        >
-          <svg 
-            className={`w-4 h-4 ${saved ? 'text-[#006cf9] fill-[#006cf9]' : 'text-slate-600'}`} 
-            fill={saved ? "currentColor" : "none"} 
-            stroke="currentColor" 
-            viewBox="0 0 24 24"
-          >
-            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 5a2 2 0 012-2h10a2 2 0 012 2v16l-7-3.5L5 21V5z" />
-          </svg>
-        </button>
+        <FavoriteButton type="scholarships" item={scholarship} />
       </div>
 
       {/* Scholarship Content */}

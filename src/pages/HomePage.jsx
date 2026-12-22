@@ -58,7 +58,7 @@ export function HomePage() {
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
-            <CatalogStatus {...universities} empty={!universitiesData.length} label="featured universities" />
+            <CatalogStatus {...universities} empty={!universitiesData.length} label="featured universities" kind="university" />
             {universitiesData.slice(0, 4).map((uni) => (
               <CardUniversity key={uni.id} university={uni} />
             ))}
@@ -94,7 +94,7 @@ export function HomePage() {
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
-            <CatalogStatus {...scholarships} empty={!scholarshipsData.length} label="scholarships" />
+            <CatalogStatus {...scholarships} empty={!scholarshipsData.length} label="scholarships" kind="scholarship" />
             {scholarshipsData.slice(0, 4).map((scholarship) => (
               <CardScholarship key={scholarship.id} scholarship={scholarship} />
             ))}
@@ -127,7 +127,7 @@ export function HomePage() {
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
-            <CatalogStatus {...events} empty={!eventsData.length} label="upcoming events" />
+            <CatalogStatus {...events} empty={!eventsData.length} label="upcoming events" kind="event" />
             {eventsData.slice(0, 4).map((event) => (
               <CardEvent key={event.id} event={event} />
             ))}

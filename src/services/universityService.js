@@ -1,4 +1,4 @@
-import api from './api';
+import { apiRequest } from './apiClient.js';
 
 function capitalize(str, fallback = '') {
   if (!str) return fallback;
@@ -66,7 +66,7 @@ export const universityService = {
     return normalizeUniversity(res.data);
   },
   async getAll(params) {
-    const { data: res } = await api.get('/universities', { params });
+    const res = await apiRequest('/universities', { params });
     return {
       ...res,
       data: (res?.data || []).map(normalizeUniversity),
@@ -84,8 +84,7 @@ export const universityService = {
     return [...first.data, ...remaining.flatMap((response) => response.data)];
   },
   async getFilters() {
-    const { data } = await api.get('/universities/filters');
-    return data;
+    return apiRequest('/universities/filters');
   },
   async getEditable(id) {
     const res = await apiRequest(`/universities/${id}`);
@@ -95,7 +94,7 @@ export const universityService = {
     const res = await apiRequest(`/universities/${id}`, { method: 'PATCH', body, auth: true });
     return normalizeUniversity(res.data);
   },
-  async remove(id) {
+  async checkDeletion(id) {
     const path = `/universities/${id}/guarded-delete`;
     const unavailable = 'University deletion is unavailable. The server could not verify support for safe deletion.';
     let capability;
@@ -106,17 +105,20 @@ export const universityService = {
       throw new Error(unavailable);
     }
     if (capability?.guardedUniversityDeletion !== 1) throw new Error(unavailable);
-    return apiRequest(path, { method: 'DELETE', auth: true });
+  },
+  async remove(id) {
+    await universityService.checkDeletion(id);
+    return apiRequest(`/universities/${id}/guarded-delete`, { method: 'DELETE', auth: true });
   },
   async getById(id) {
-    const { data: res } = await api.get(`/universities/${id}`);
+    const res = await apiRequest(`/universities/${id}`);
     return {
       ...res,
       data: normalizeUniversity(res?.data),
     };
   },
   async getHomepage(limit = 4) {
-    const { data: res } = await api.get('/homepage', { params: { limit } });
+    const res = await apiRequest('/homepage', { params: { limit } });
     return {
       ...res,
       data: {

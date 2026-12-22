@@ -18,7 +18,7 @@ async function setup(capability, onDelete = () => ({ message: 'University remove
   });
   const service = new SourceTextModule(source);
   await service.link(specifier => {
-    assert.equal(specifier, './apiClient');
+    assert.equal(specifier, './apiClient.js');
     return api;
   });
   await service.evaluate();

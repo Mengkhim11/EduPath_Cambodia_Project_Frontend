@@ -1,10 +1,10 @@
 import React from 'react';
-import { ArrowUpRight, Bookmark, Building2 } from 'lucide-react';
+import { ArrowUpRight, Building2 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
+import { FavoriteButton } from './FavoriteButton';
 
 export function CardMajor({ major }) {
-  const { openModal, isFavorite, toggleFavorite } = useApp();
-  const saved = isFavorite('majors', major.id);
+  const { openModal } = useApp();
   const schoolCount = major.universities?.length ?? major.universitiesOffering?.length;
 
   return (
@@ -22,10 +22,7 @@ export function CardMajor({ major }) {
       </div>
       <button type="button" aria-label={`View ${major.name} details`} aria-haspopup="dialog" onClick={() => openModal('major-detail', major)}
         className="absolute inset-0 cursor-pointer rounded-16 focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[#006cf9]" />
-      <button type="button" aria-label={`Save ${major.name}`} aria-pressed={saved} onClick={() => toggleFavorite('majors', major.id)}
-        className={`absolute right-2.5 top-2.5 grid size-11 place-items-center rounded-10 hover:bg-[#eaf7ff] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#006cf9] ${saved ? 'text-[#005acb]' : 'text-[#526e8c]'}`}>
-        <Bookmark className={`size-[18px] ${saved ? 'fill-current' : ''}`} aria-hidden="true" />
-      </button>
+      <FavoriteButton type="majors" item={major} />
     </article>
   );
 }

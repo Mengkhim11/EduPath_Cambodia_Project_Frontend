@@ -8,7 +8,6 @@ import {
   CheckCircle2,
   Compass,
   GraduationCap,
-  Loader2,
   MessageSquare,
   RotateCcw,
   Send,
@@ -1094,14 +1093,18 @@ export function AiGuidancePage() {
                 <div className="size-9 rounded-full bg-[#eaf7ff] text-[#006cf9] border border-blue-100 flex items-center justify-center shrink-0">
                   <Bot className="size-4" />
                 </div>
-                <div className="bg-[#f8fbfe] border border-[#e2ebf3] rounded-16 px-4 py-3 text-[13.5px] text-[#637b97] flex items-center gap-2">
-                  <Loader2 className="size-4 animate-spin text-[#006cf9]" />
+                <div role="status" className="flex items-center gap-3 rounded-16 rounded-tl-sm border border-[#dceaf9] bg-[#f5faff] px-4 py-3 text-[13.5px] text-[#395574]">
+                  <span aria-hidden="true" className="inline-flex shrink-0 gap-1">
+                    <span className="thinking-dot size-1.5 rounded-full bg-blue-600" />
+                    <span className="thinking-dot size-1.5 rounded-full bg-sky-500" />
+                    <span className="thinking-dot size-1.5 rounded-full bg-teal-500" />
+                  </span>
                   <span>
                     {guidedState.analyzing
-                      ? 'Analyzing your answers to recommend the best majors and universities...'
+                      ? 'Matching your answers to majors and universities…'
                       : guidedState.loadingQuestions
-                        ? 'Preparing guided assessment questions...'
-                        : 'EduPath AI is thinking...'}
+                        ? 'Preparing your questions…'
+                        : 'EduPath AI is thinking…'}
                   </span>
                 </div>
               </div>

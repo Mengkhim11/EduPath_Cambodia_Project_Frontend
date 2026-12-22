@@ -73,7 +73,7 @@ export function Modal() {
         </button>
 
 
-        {hasRecord && <CatalogStatus loading={detail.loading} error={detail.error} retry={detail.retry} label="details" />}
+        {hasRecord && <CatalogStatus loading={detail.loading} error={detail.error} retry={detail.retry} label="details" kind="detail" />}
         {/* 2. SCHOLARSHIP DETAIL MODAL */}
         {activeModal === 'scholarship-detail' && modalData && (
           <div className="flex flex-col gap-5">
@@ -183,8 +183,8 @@ export function Modal() {
               : registrationOwner ? (
                 <form onSubmit={handleRegisterEvent} className="pt-3 border-t border-slate-100">
                   {currentRegistration?.error && <p role="alert" className="mb-2 text-sm text-red-700">{currentRegistration.error}</p>}
-                  <Button type="submit" disabled={Boolean(currentRegistration?.saving || registrationStatus.loading)}
-                    label={currentRegistration?.saving ? 'Registering…' : 'Register for this event'} />
+                  <Button type="submit" disabled={registrationStatus.loading}
+                    busyLabel={currentRegistration?.saving && 'Registering…'} label="Register for this event" />
                 </form>
               ) : currentUser ? <p className="text-sm text-slate-600">Event registration is available to student accounts.</p>
               : <Button label="Sign in to register" onClick={() => {
@@ -202,7 +202,7 @@ export function Modal() {
                 onChange={event => setSearchText(event.target.value)} type="search" className="min-w-0 flex-1 rounded-10 border px-3" />
               <Button type="submit" label="Search" disabled={!searchText.trim()} />
             </form>
-            <CatalogStatus {...search} empty={Boolean(query && !search.items.length)} label="results" />
+            <CatalogStatus {...search} empty={Boolean(query && !search.items.length)} label="results" kind="list" />
             {search.items.map(({ type, row }) => (
               <button type="button" key={type + ':' + row.id} className="rounded-10 border px-3 py-2 text-left hover:bg-sky-50"
                 onClick={() => {

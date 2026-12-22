@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { AlertCircle, Loader2, RefreshCw } from 'lucide-react';
+import { AlertCircle, RefreshCw } from 'lucide-react';
+import { BusyLabel } from './Loading';
 import {
   getGoogleClientId,
   loadGoogleIdentityScript,
@@ -181,8 +182,7 @@ export function GmailOAuthButton({
     >
       {scriptStatus === 'loading' && (
         <div className="w-full h-[44px] rounded-10 border border-[#dce6f0] bg-[#f8fbfe] flex items-center justify-center gap-2.5 text-[14px] font-semibold text-[#637b97]">
-          <Loader2 className="size-4 animate-spin text-[#006cf9]" />
-          <span>Loading Google Sign-In...</span>
+          <BusyLabel>Loading Google Sign-In…</BusyLabel>
         </div>
       )}
 
@@ -193,8 +193,7 @@ export function GmailOAuthButton({
 
       {verifying && (
         <div className="absolute inset-0 rounded-10 bg-white/90 border border-[#dce6f0] flex items-center justify-center gap-2.5 text-[14px] font-semibold text-[#071b38]">
-          <Loader2 className="size-4 animate-spin text-[#006cf9]" />
-          <span>Verifying with Google...</span>
+          <BusyLabel>Verifying with Google…</BusyLabel>
         </div>
       )}
     </div>

@@ -79,7 +79,7 @@ export function MajorsPage() {
           </p>}
         </div>
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-          <CatalogStatus {...result} empty={false} label="majors" />
+          <CatalogStatus {...result} empty={false} label="majors" kind="major" count={pageSize} />
           {visible.map(major => <CardMajor key={major.id} major={major} />)}
           {!result.loading && !result.error && !matches.length && (
             <div className="col-span-full rounded-16 border border-[#dce8f4] bg-white px-5 py-8">

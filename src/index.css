@@ -1,3 +1,5 @@
+@import './pages/admin.css';
+
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
@@ -43,4 +45,34 @@ body {
 /* Smooth Transitions */
 button, a {
   transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.skeleton {
+  display: block;
+  position: relative;
+  overflow: hidden;
+  background-color: #e6eef7;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .skeleton::after {
+    position: absolute;
+    inset: 0;
+    content: "";
+    background: linear-gradient(105deg, transparent 20%, rgb(255 255 255 / 65%), transparent 80%);
+    animation: shimmer 1.8s ease-in-out infinite;
+  }
+  .thinking-dot { animation: thinking 1.2s ease-in-out infinite; }
+  .thinking-dot:nth-child(2) { animation-delay: 150ms; }
+  .thinking-dot:nth-child(3) { animation-delay: 300ms; }
+}
+
+@keyframes shimmer {
+  from { transform: translateX(-100%); }
+  85%, to { transform: translateX(100%); }
+}
+
+@keyframes thinking {
+  0%, 55%, 100% { opacity: .45; transform: translateY(0); }
+  25% { opacity: 1; transform: translateY(-3px); }
 }

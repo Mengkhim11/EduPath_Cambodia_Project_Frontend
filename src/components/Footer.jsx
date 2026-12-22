@@ -105,7 +105,7 @@ export function Footer() {
               />
               <Button
                 type="submit"
-                disabled={submitting}
+                busyLabel={submitting && 'Subscribing…'}
                 label="Subscribe"
                 style="Primary"
                 className="py-2.5 px-5 text-[14px] bg-[#006cf9] hover:bg-[#005ad4]"

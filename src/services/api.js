@@ -1,8 +1,9 @@
 import axios from 'axios';
+import { trackRequests } from './requestActivity.js';
 
 const API_BASE_URL = (
-  import.meta.env.VITE_API_BASE_URL ||
-  import.meta.env.VITE_API_URL ||
+  import.meta.env?.VITE_API_BASE_URL ||
+  import.meta.env?.VITE_API_URL ||
   'http://localhost:5000/api'
 ).replace(/\/+$/, '');
 
@@ -82,13 +83,15 @@ const api = axios.create({
   withCredentials: true,
 });
 
+export const requestActivity = trackRequests(api);
+
 let refreshPromise = null;
 
 async function refreshAccessToken() {
   if (!refreshPromise) {
     refreshPromise = api
       .post('/auth/refresh', undefined, {
-        auth: false,
+        useAccessToken: false,
         _retry: true,
       })
       .then((res) => {
@@ -99,7 +102,10 @@ async function refreshAccessToken() {
         }
         return null;
       })
-      .catch(() => null)
+      .catch(error => {
+        if (error.status === 401) setStoredAccessToken(null);
+        return null;
+      })
       .finally(() => {
         refreshPromise = null;
       });
@@ -123,7 +129,7 @@ api.interceptors.request.use((config) => {
     config.params = cleanedParams;
   }
 
-  if (config.auth !== false && !isPublicAuthRequest(config)) {
+  if (config.useAccessToken !== false && !isPublicAuthRequest(config)) {
     const token = getStoredAccessToken();
     const existingAuth = config.headers?.get
       ? config.headers.get('Authorization')
@@ -146,7 +152,7 @@ api.interceptors.response.use(
       error.response?.status === 401 &&
       originalRequest &&
       !originalRequest._retry &&
-      originalRequest.auth !== false &&
+      originalRequest.useAccessToken !== false &&
       !isPublicAuthRequest(originalRequest)
     ) {
       originalRequest._retry = true;

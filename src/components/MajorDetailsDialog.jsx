@@ -50,7 +50,7 @@ export function MajorDetailsDialog({ major }) {
           </section>}
           <section aria-label="Universities offering this major">
             <h3 className="mb-2 flex items-center gap-2 text-base font-bold"><Building2 className="size-4 text-[#005acb]" aria-hidden="true" /> Where to study</h3>
-            <CatalogStatus loading={result.loading && !schools.length} error={result.error} retry={result.retry} label="universities" />
+            <CatalogStatus loading={result.loading && !schools.length} error={result.error} retry={result.retry} label="universities" kind="list" />
             {!result.loading && !result.error && !schools.length && <p className="text-sm leading-6 text-[#395574]">EduPath has no university listings for this major yet.</p>}
             {displayedSchools.length > 0 && <ul className="divide-y divide-[#e4eef7] overflow-hidden rounded-12 border border-[#d5e3f1]">
               {displayedSchools.map(school => (

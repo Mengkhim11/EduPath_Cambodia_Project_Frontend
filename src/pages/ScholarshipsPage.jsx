@@ -64,7 +64,7 @@ export function ScholarshipsPage() {
 
         {/* Scholarships Grid */}
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
-          <CatalogStatus {...result} empty={!filtered.length} label="scholarships" />
+          <CatalogStatus {...result} empty={!filtered.length} label="scholarships" kind="scholarship" />
           {filtered.map((s) => (
             <CardScholarship key={s.id} scholarship={s} />
           ))}

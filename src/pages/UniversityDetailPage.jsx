@@ -2,6 +2,8 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { catalogService } from '../services/catalogService';
 import { useCatalog } from '../hooks/useCatalog';
 import { CatalogStatus } from '../components/CatalogStatus';
+import { UniversityLoading } from '../components/Loading';
+import { FavoriteButton } from '../components/FavoriteButton';
 import { CardScholarship } from '../components/CardScholarship';
 import { useApp } from '../context/AppContext';
 import { BadgeInfo, BadgeTeal } from '../components/Badge';
@@ -30,7 +32,7 @@ export function UniversityDetailPage() {
   const current = result?.id === id && result.attempt === attempt ? result : null;
   const university = current?.university;
   if (!university) {
-    if (isDatabaseId && !current) return <p role="status" className="p-12 text-center">Loading university…</p>;
+    if (isDatabaseId && !current) return <UniversityLoading />;
     const error = current?.error;
     return (
       <div className="mx-auto flex max-w-xl flex-col items-center gap-4 p-12 text-center">
@@ -44,9 +46,8 @@ export function UniversityDetailPage() {
 }
 
 function UniversityDetails({ university }) {
-  const { navigateTo, isFavorite, toggleFavorite, openModal } = useApp();
+  const { navigateTo, openModal } = useApp();
   const [activeTab, setActiveTab] = useState('Overview');
-  const saved = isFavorite('universities', university.id);
 
   const { website, admissionSteps: admissions } = university;
   const loadScholarships = useCallback(() => catalogService.list('scholarships', { universityId: university.id, status: 'active' }), [university.id]);
@@ -143,12 +144,7 @@ function UniversityDetails({ university }) {
           </div>
 
           <div className="flex flex-col sm:flex-row items-center gap-3 w-full md:w-auto shrink-0">
-            <Button
-              label={saved ? "Saved to Favorites" : "Save university"}
-              style={saved ? "Primary" : "Secondary"}
-              className="w-full sm:w-auto px-6 py-3 text-[14px]"
-              onClick={() => toggleFavorite('universities', university.id, university.name)}
-            />
+            <FavoriteButton type="universities" item={university} showLabel />
             {(website || university.sourceUrl) && (
             <a
               href={website || university.sourceUrl}
@@ -358,7 +354,7 @@ function UniversityDetails({ university }) {
               <div className="flex flex-col gap-4">
                 <h3 className="text-[22px] font-bold text-[#071b38]">Scholarships & Financial Aid</h3>
                 <div className="grid grid-cols-1 gap-3">
-                  <CatalogStatus {...scholarshipList} empty={!scholarshipList.items.length} label="scholarships" />
+                  <CatalogStatus {...scholarshipList} empty={!scholarshipList.items.length} label="scholarships" kind="scholarship" count={1} />
                   {scholarshipList.items.map(scholarship => <CardScholarship key={scholarship.id} scholarship={scholarship} />)}
                 </div>
               </div>

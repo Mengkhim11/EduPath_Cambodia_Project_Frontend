@@ -1,4 +1,4 @@
-import api, { getStoredAccessToken, setStoredAccessToken } from './api';
+import api, { getStoredAccessToken, setStoredAccessToken } from './api.js';
 
 export { getStoredAccessToken, setStoredAccessToken };
 
@@ -11,7 +11,8 @@ export async function apiRequest(
     method,
     data: body,
     params,
-    auth,
+    // Axios reserves "auth" for Basic credentials, which override Bearer tokens.
+    useAccessToken: auth,
     withCredentials: Boolean(auth || credentials),
   });
   return data;

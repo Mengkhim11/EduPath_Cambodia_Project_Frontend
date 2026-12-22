@@ -8,11 +8,11 @@ import {
   Eye,
   EyeOff,
   KeyRound,
-  Loader2,
   Lock,
   ShieldCheck,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
+import { BusyLabel } from '../components/Loading';
 import { resetPassword } from '../services/authClient';
 import { extractTokenFromSearch } from '../routes/routeConfig';
 import { evaluatePasswordStrength } from '../utils/passwordStrength';
@@ -329,10 +329,7 @@ export function ResetPasswordPage() {
                   className="w-full mt-1 inline-flex items-center justify-center gap-2 py-3 px-5 rounded-12 bg-[#006cf9] hover:bg-[#005ad4] active:scale-[0.99] text-white font-semibold text-[15px] shadow-sm transition-all cursor-pointer disabled:bg-slate-300 disabled:cursor-not-allowed"
                 >
                   {submitting ? (
-                    <>
-                      <Loader2 className="size-4 animate-spin" />
-                      <span>Resetting password...</span>
-                    </>
+                    <BusyLabel>Resetting password…</BusyLabel>
                   ) : (
                     <>
                       <span>Reset Password</span>

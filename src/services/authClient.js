@@ -6,7 +6,7 @@ let gsiScriptPromise = null;
 async function apiPost(path, body, { includeCredentials = false } = {}) {
   const { data } = await api.post(path, body, {
     withCredentials: includeCredentials,
-    auth: false,
+    useAccessToken: false,
   });
   return data;
 }

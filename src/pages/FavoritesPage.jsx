@@ -6,6 +6,7 @@ import { CardScholarship } from '../components/CardScholarship';
 import { CardEvent } from '../components/CardEvent';
 import { Button } from '../components/Button';
 import { CatalogStatus } from '../components/CatalogStatus';
+import { catalogEntity } from '../services/catalogService';
 
 export function FavoritesPage() {
   const { favorites, favoritesError, favoritesLoading, retryFavorites, navigateTo } = useApp();
@@ -53,12 +54,17 @@ export function FavoritesPage() {
                   : 'text-[#637b97] hover:text-[#071b38] hover:bg-slate-100'
               }`}
             >
-              {tab.label}
+              {favoritesLoading ? tab.label.split(' (')[0] : tab.label}
             </button>
           ))}
         </div>
 
-        <CatalogStatus loading={favoritesLoading} error={favoritesError} retry={retryFavorites} label="saved items" />
+        {(favoritesLoading || favoritesError) && (
+          <div className={activeTab === 'majors' ? 'grid gap-6 md:grid-cols-3' : 'grid gap-6 sm:grid-cols-2 lg:grid-cols-4'}>
+            <CatalogStatus loading={favoritesLoading} error={favoritesError} retry={retryFavorites} label="saved items"
+              kind={catalogEntity[activeTab] || 'university'} count={activeTab === 'majors' ? 3 : 4} />
+          </div>
+        )}
 
         {totalCount === 0 && !favoritesLoading && !favoritesError ? (
           <div className="bg-white rounded-20 p-12 border border-[#e2ebf3] text-center flex flex-col items-center justify-center gap-4 my-8">

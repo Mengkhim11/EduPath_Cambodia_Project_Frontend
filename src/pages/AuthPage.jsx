@@ -9,7 +9,6 @@ import {
   Eye,
   EyeOff,
   GraduationCap,
-  Loader2,
   Lock,
   Mail,
   Phone,
@@ -18,6 +17,7 @@ import {
   User,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
+import { BusyLabel } from '../components/Loading';
 import { GmailOAuthButton } from '../components/GmailOAuthButton';
 import {
   loginWithEmail,
@@ -577,10 +577,7 @@ export function AuthPage() {
                 className="w-full mt-1 inline-flex items-center justify-center gap-2 py-3 px-5 rounded-12 bg-[#006cf9] hover:bg-[#005ad4] active:scale-[0.99] text-white font-semibold text-[15px] shadow-sm transition-all cursor-pointer disabled:bg-slate-300 disabled:cursor-not-allowed"
               >
                 {submitting ? (
-                  <>
-                    <Loader2 className="size-4 animate-spin" />
-                    <span>Signing in...</span>
-                  </>
+                  <BusyLabel>Signing in…</BusyLabel>
                 ) : (
                   <>
                     <span>Log In to EduPath</span>
@@ -879,10 +876,7 @@ export function AuthPage() {
                   className="w-full mt-1 inline-flex items-center justify-center gap-2 py-3 px-5 rounded-12 bg-[#006cf9] hover:bg-[#005ad4] active:scale-[0.99] text-white font-semibold text-[15px] shadow-sm transition-all cursor-pointer disabled:bg-slate-300 disabled:cursor-not-allowed"
                 >
                   {submitting ? (
-                    <>
-                      <Loader2 className="size-4 animate-spin" />
-                      <span>Creating account...</span>
-                    </>
+                    <BusyLabel>Creating account…</BusyLabel>
                   ) : (
                     <>
                       <span>Create Student Account</span>
@@ -946,10 +940,7 @@ export function AuthPage() {
                 className="w-full inline-flex items-center justify-center gap-2 py-3 px-5 rounded-12 bg-[#006cf9] hover:bg-[#005ad4] text-white font-semibold text-[15px] shadow-sm transition-all cursor-pointer disabled:bg-slate-300 disabled:cursor-not-allowed"
               >
                 {submitting ? (
-                  <>
-                    <Loader2 className="size-4 animate-spin" />
-                    <span>Sending reset link...</span>
-                  </>
+                  <BusyLabel>Sending reset link…</BusyLabel>
                 ) : forgotSent ? (
                   <span>Reset Link Sent</span>
                 ) : (

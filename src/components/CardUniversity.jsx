@@ -1,11 +1,11 @@
 import React from 'react';
 import { useApp } from '../context/AppContext';
+import { FavoriteButton } from './FavoriteButton';
 import { BadgeTeal, BadgeInfo } from './Badge';
 import { Button } from './Button';
 
 export function CardUniversity({ university }) {
-  const { navigateTo, isFavorite, toggleFavorite } = useApp();
-  const saved = isFavorite('universities', university.id);
+  const { navigateTo } = useApp();
 
   return (
     <div className="bg-white rounded-16 border border-[#e2ebf3] shadow-card hover:shadow-lg transition-all duration-300 flex flex-col overflow-hidden group">
@@ -22,24 +22,7 @@ export function CardUniversity({ university }) {
             className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
           />
         )}
-        {/* Bookmark/Favorite button */}
-        <button
-          onClick={(e) => {
-            e.stopPropagation();
-            toggleFavorite('universities', university.id, university.name);
-          }}
-          title={saved ? "Remove from saved" : "Save university"}
-          className="absolute top-3 right-3 size-9 rounded-full bg-white/90 backdrop-blur-sm shadow-md flex items-center justify-center hover:scale-110 active:scale-95 transition-all cursor-pointer"
-        >
-          <svg 
-            className={`w-5 h-5 ${saved ? 'text-[#006cf9] fill-[#006cf9]' : 'text-slate-600'}`} 
-            fill={saved ? "currentColor" : "none"} 
-            stroke="currentColor" 
-            viewBox="0 0 24 24"
-          >
-            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 5a2 2 0 012-2h10a2 2 0 012 2v16l-7-3.5L5 21V5z" />
-          </svg>
-        </button>
+        <FavoriteButton type="universities" item={university} />
       </div>
 
       {/* Card Content */}

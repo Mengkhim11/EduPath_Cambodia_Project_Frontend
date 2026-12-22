@@ -5,12 +5,47 @@
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>EduPath Cambodia · Discover Your Path to a Brighter Future</title>
+    <style>
+      .edupath-start {
+        position: fixed;
+        inset: 0;
+        display: grid;
+        place-content: center;
+        justify-items: center;
+        gap: 24px;
+        background: radial-gradient(ellipse at center, white 15%, #f0f8ff);
+      }
+      .edupath-track {
+        height: 3px;
+        overflow: hidden;
+        background: #dceeff;
+        border-radius: 12px;
+      }
+      .edupath-track::after {
+        display: block;
+        content: "";
+        width: 42%;
+        height: 100%;
+        border-radius: inherit;
+        background: linear-gradient(90deg, #006cf9, #00b5b0);
+        transform: translateX(70%);
+      }
+      @media (prefers-reduced-motion: no-preference) {
+        .edupath-track::after { animation: travel 1.45s ease-in-out infinite alternate; }
+      }
+      @keyframes travel { from { transform: translateX(0); } to { transform: translateX(138%); } }
+    </style>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Manrope:wght@500;600;700;800&display=swap" rel="stylesheet">
   </head>
   <body class="bg-[#f8fbfe] text-[#071b38] font-sans antialiased selection:bg-[#006cf9] selection:text-white min-h-screen">
-    <div id="root"></div>
+    <div id="root">
+      <div class="edupath-start" role="status" aria-label="Loading EduPath">
+        <img src="/assets/edupath-logo.png" width="184" height="56" alt="EduPath Cambodia" />
+        <div class="edupath-track" style="width: 160px"></div>
+      </div>
+    </div>
     <script type="module" src="/src/main.jsx"></script>
   </body>
 </html>

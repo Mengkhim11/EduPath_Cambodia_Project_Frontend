@@ -1,7 +1,9 @@
 import React from 'react';
+import { BusyLabel } from './Loading';
 
 export function Button({ 
   label = "Continue", 
+  busyLabel,
   style = "Primary", 
   disabled = false, 
   onClick, 
@@ -21,12 +23,12 @@ export function Button({
   return (
     <button 
       type={type}
-      disabled={disabled}
+      disabled={disabled || Boolean(busyLabel)}
       onClick={onClick}
       className={`${baseClasses} ${variantClasses} ${className}`}
     >
-      <span>{label}</span>
-      {icon && <span className="shrink-0">{icon}</span>}
+      {busyLabel ? <BusyLabel>{busyLabel}</BusyLabel> : <span>{label}</span>}
+      {!busyLabel && icon && <span className="shrink-0">{icon}</span>}
     </button>
   );
 }

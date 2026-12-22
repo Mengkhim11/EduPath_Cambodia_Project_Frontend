@@ -3,6 +3,7 @@ import { useApp } from './context/AppContext';
 import { Navigation } from './components/Navigation';
 import { Footer } from './components/Footer';
 import { Modal } from './components/Modal';
+import { RequestProgress } from './components/RequestProgress';
 import { GuestOnlyRoute, ProtectedRoute } from './components/ProtectedRoute';
 import { isAuthPage as checkIsAuthPage } from './routes/routeConfig';
 
@@ -101,5 +102,5 @@ function AppContent() {
 }
 
 export default function App() {
-  return <AppContent />;
+  return <><RequestProgress /><AppContent /></>;
 }

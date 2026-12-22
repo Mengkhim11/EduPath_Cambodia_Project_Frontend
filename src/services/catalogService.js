@@ -1,5 +1,5 @@
-import { apiRequest } from './apiClient';
-import { normalizeUniversity } from './universityService';
+import { apiRequest } from './apiClient.js';
+import { normalizeUniversity, universityService } from './universityService.js';
 
 const label = (value) => (value || '').replaceAll('_', ' ').replace(/\b\w/g, char => char.toUpperCase());
 const formatDate = (value, options) => value ? new Intl.DateTimeFormat('en', {
@@ -54,7 +54,9 @@ export const catalogService = {
     const response = await apiRequest(url, { body, auth: true, method: id ? (type === 'universities' ? 'PATCH' : 'PUT') : 'POST' });
     return normalizeRecord[type](response.data);
   },
-  remove: (type, id) => apiRequest('/' + type + '/' + id, { auth: true, method: 'DELETE' }),
+  remove: (type, id) => type === 'universities'
+    ? universityService.remove(id)
+    : apiRequest('/' + type + '/' + id, { auth: true, method: 'DELETE' }),
   async saved(type) {
     const rows = await list('/saved-' + type, {}, true);
     return rows.map(row => row[catalogEntity[type]]).filter(Boolean).map(normalizeRecord[type]);

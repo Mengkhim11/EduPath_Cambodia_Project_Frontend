@@ -64,7 +64,7 @@ export function EventsPage() {
 
         {/* Events Grid */}
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
-          <CatalogStatus {...result} empty={!filtered.length} label="events" />
+          <CatalogStatus {...result} empty={!filtered.length} label="events" kind="event" />
           {filtered.map((e) => (
             <CardEvent key={e.id} event={e} />
           ))}

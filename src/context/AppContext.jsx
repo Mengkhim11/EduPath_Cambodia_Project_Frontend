@@ -1,6 +1,8 @@
 import React, { createContext, useContext, useState, useEffect, useCallback, useRef } from 'react';
 import { catalogService, catalogTypes } from '../services/catalogService';
 import { logoutSession } from '../services/authClient';
+import { BusyLabel } from '../components/Loading';
+import { getStoredAccessToken, setStoredAccessToken } from '../services/api';
 import {
   buildAuthUrl,
   buildResetPasswordUrl,
@@ -20,7 +22,6 @@ import {
 const AppContext = createContext();
 
 const USER_STORAGE_KEY = 'edupath_user';
-const TOKEN_STORAGE_KEY = 'edupath_access_token';
 const AI_CHAT_STORAGE_PREFIX = 'edupath_ai_chat_v1_';
 
 function createWelcomeMessage(lang = 'en') {
@@ -182,13 +183,6 @@ export function AppProvider({ children }) {
   const initialNavRef = useRef(resolveInitialNavigation(initialUserRef.current));
 
   const [currentUser, setCurrentUser] = useState(initialUserRef.current);
-  const [accessToken, setAccessToken] = useState(() => {
-    try {
-      return sessionStorage.getItem(TOKEN_STORAGE_KEY) || null;
-    } catch {
-      return null;
-    }
-  });
 
   const [currentPage, setCurrentPage] = useState(initialNavRef.current.page);
   const [selectedUniversityId, setSelectedUniversityId] = useState(
@@ -297,18 +291,6 @@ export function AppProvider({ children }) {
       console.error(e);
     }
   }, [currentUser]);
-
-  useEffect(() => {
-    try {
-      if (accessToken) {
-        sessionStorage.setItem(TOKEN_STORAGE_KEY, accessToken);
-      } else {
-        sessionStorage.removeItem(TOKEN_STORAGE_KEY);
-      }
-    } catch (e) {
-      console.error(e);
-    }
-  }, [accessToken]);
 
   useEffect(() => {
     if (typeof window !== 'undefined' && initialNavRef.current.urlToSync) {
@@ -578,7 +560,7 @@ export function AppProvider({ children }) {
     (user, token = null, message = null) => {
       currentUserRef.current = user;
       setCurrentUser(user);
-      if (token) setAccessToken(token);
+      setStoredAccessToken(token);
 
       const destination = redirectTargetRef.current || '/';
       navigateToPath(destination, { replace: true });
@@ -590,11 +572,17 @@ export function AppProvider({ children }) {
     [navigateToPath, showToast]
   );
 
+  const [signingOut, setSigningOut] = useState(false);
   const logout = useCallback(async () => {
-    await logoutSession();
+    setSigningOut(true);
+    try {
+      await logoutSession();
+    } finally {
+      setSigningOut(false);
+    }
     currentUserRef.current = null;
     setCurrentUser(null);
-    setAccessToken(null);
+    setStoredAccessToken(null);
 
     if (isProtectedPage(currentPageRef.current)) {
       navigateTo('home', null, { replace: true });
@@ -722,16 +710,16 @@ export function AppProvider({ children }) {
         setAiChatLoading,
         resetAiChat,
         currentUser,
-        accessToken,
+        accessToken: getStoredAccessToken(),
         completeAuthLogin,
         logout,
       }}
     >
       {children}
-      {toastMessage && (
+      {(signingOut || toastMessage) && (
         <div className="fixed bottom-6 right-6 z-50 bg-[#071b38] text-white px-5 py-3 rounded-12 shadow-dropdown flex items-center gap-3">
           <span className="w-2 h-2 rounded-full bg-[#00a3b3]" />
-          <span className="text-[14px] font-medium">{toastMessage}</span>
+          <span className="text-[14px] font-medium">{signingOut ? <BusyLabel>Signing out…</BusyLabel> : toastMessage}</span>
         </div>
       )}
     </AppContext.Provider>
