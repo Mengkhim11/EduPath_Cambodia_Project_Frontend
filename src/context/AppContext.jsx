@@ -1,4 +1,5 @@
 import React, { createContext, useContext, useState, useEffect, useCallback, useRef } from 'react';
+import { catalogService, catalogTypes } from '../services/catalogService';
 import { logoutSession } from '../services/authClient';
 import {
   buildAuthUrl,
@@ -93,7 +94,7 @@ function resolveInitialNavigation(initialUser) {
   if (typeof window === 'undefined') {
     return {
       page: 'home',
-      universityId: 'rupp',
+      universityId: null,
       redirectTarget: null,
       urlQueryRedirect: null,
       authNotice: null,
@@ -112,7 +113,7 @@ function resolveInitialNavigation(initialUser) {
     const targetPath = getPathForRoute(parsed.page, parsed.universityId);
     return {
       page: 'login',
-      universityId: 'rupp',
+      universityId: null,
       redirectTarget: targetPath,
       urlQueryRedirect: targetPath,
       authNotice: `Please sign in to access ${getRouteLabel(parsed.page)}.`,
@@ -125,7 +126,7 @@ function resolveInitialNavigation(initialUser) {
   if (isProtectedPage(parsed.page) && initialUser && !hasRoleAccess(parsed.page, initialUser)) {
     return {
       page: 'home',
-      universityId: 'rupp',
+      universityId: null,
       redirectTarget: null,
       urlQueryRedirect: null,
       authNotice: null,
@@ -140,7 +141,7 @@ function resolveInitialNavigation(initialUser) {
     const destParsed = parsePathToRoute(dest);
     return {
       page: destParsed.page,
-      universityId: destParsed.universityId || 'rupp',
+      universityId: destParsed.universityId || null,
       redirectTarget: null,
       urlQueryRedirect: null,
       authNotice: null,
@@ -152,6 +153,8 @@ function resolveInitialNavigation(initialUser) {
 
   const canonicalPath = isAuthPage(parsed.page)
     ? buildAuthUrl(parsed.page, queryRedirect)
+    : parsed.page === 'reset-password'
+      ? pathname + search
     : parsed.page === 'verify-email'
       ? buildVerifyEmailUrl(queryToken)
       : parsed.page === 'reset-password'
@@ -161,7 +164,7 @@ function resolveInitialNavigation(initialUser) {
   const currentFull = `${pathname}${search}`;
   return {
     page: parsed.page,
-    universityId: parsed.universityId || 'rupp',
+    universityId: parsed.universityId || null,
     redirectTarget: isAuthPage(parsed.page) ? queryRedirect : null,
     urlQueryRedirect: isAuthPage(parsed.page) ? queryRedirect : null,
     authNotice:
@@ -257,30 +260,31 @@ export function AppProvider({ children }) {
   redirectTargetRef.current = redirectTarget;
   urlQueryRedirectRef.current = urlQueryRedirect;
 
-  // Favorites stored in localStorage
-  const [favorites, setFavorites] = useState(() => {
-    try {
-      const saved = localStorage.getItem('edupath_favorites');
-      return saved
-        ? JSON.parse(saved)
-        : {
-            universities: ['rupp'],
-            majors: ['cs'],
-            scholarships: ['stem-access'],
-            events: ['engineering-event'],
-          };
-    } catch {
-      return { universities: [], majors: [], scholarships: [], events: [] };
-    }
-  });
+  const favoriteOwner = String(currentUser?.role).toLowerCase() === 'student' ? currentUser?.id : null;
+  const [savedState, setSavedState] = useState(null);
+  const [favoritesRequest, setFavoritesRequest] = useState(0);
+  const favoriteSession = useRef(null);
+  const savingFavorites = useRef(new Set());
+  const favorites = favoriteOwner && savedState?.owner === favoriteOwner ? savedState.items : {};
+  const favoritesError = savedState?.owner === favoriteOwner ? savedState?.error : '';
+  const favoritesLoading = Boolean(favoriteOwner && savedState?.owner !== favoriteOwner);
+  const retryFavorites = () => {
+    setSavedState(null);
+    setFavoritesRequest(value => value + 1);
+  };
 
   useEffect(() => {
-    try {
-      localStorage.setItem('edupath_favorites', JSON.stringify(favorites));
-    } catch (e) {
-      console.error(e);
-    }
-  }, [favorites]);
+    const session = {};
+    favoriteSession.current = session;
+    savingFavorites.current.clear();
+    if (!favoriteOwner) return;
+    Promise.all(catalogTypes.map(async type => [type, await catalogService.saved(type)])).then(entries => {
+      if (favoriteSession.current === session) setSavedState({ owner: favoriteOwner, items: Object.fromEntries(entries) });
+    }, error => {
+      if (favoriteSession.current === session) setSavedState({ owner: favoriteOwner, items: {}, error: error.message });
+    });
+    return () => { favoriteSession.current = null; };
+  }, [favoriteOwner, favoritesRequest]);
 
   useEffect(() => {
     try {
@@ -598,35 +602,37 @@ export function AppProvider({ children }) {
     showToast('Signed out of EduPath.');
   }, [navigateTo, showToast]);
 
-  const toggleFavorite = useCallback(
-    (type, id) => {
-      if (!requireAuth(null, 'Please sign in to save items to your shortlist.')) {
-        return false;
-      }
-      setFavorites((prev) => {
-        const currentList = prev[type] || [];
-        const exists = currentList.includes(id);
-        const updated = exists ? currentList.filter((item) => item !== id) : [...currentList, id];
-
-        showToast(exists ? 'Removed from favorites' : 'Saved to favorites!');
-        return { ...prev, [type]: updated };
+  const toggleFavorite = useCallback(async (type, id) => {
+    if (!requireAuth(null, 'Please sign in to save items to your shortlist.')) return;
+    if (!favoriteOwner) return showToast('Sign in with a student account to save items.');
+    if (favoritesLoading || favoritesError) return showToast('Saved items are unavailable. Open your shortlist to retry.');
+    if (!catalogTypes.includes(type) || !Number.isSafeInteger(Number(id))) return;
+    const key = type + ':' + id;
+    const pending = savingFavorites.current;
+    if (pending.has(key)) return;
+    pending.add(key);
+    const session = favoriteSession.current;
+    const exists = (favorites[type] || []).some(item => String(item.id) === String(id));
+    try {
+      const item = exists ? null : await catalogService.detail(type, id);
+      if (favoriteSession.current !== session || String(currentUserRef.current?.id) !== String(favoriteOwner)) return;
+      await catalogService.setSaved(type, id, !exists);
+      if (favoriteSession.current !== session) return;
+      setSavedState(previous => {
+        if (previous?.owner !== favoriteOwner) return previous;
+        const items = (previous.items[type] || []).filter(row => String(row.id) !== String(id));
+        return { ...previous, items: { ...previous.items, [type]: item ? [...items, item] : items } };
       });
-      return true;
-    },
-    [requireAuth, showToast]
-  );
+      showToast(exists ? 'Removed from favorites.' : 'Saved to favorites.');
+    } catch (error) {
+      if (favoriteSession.current === session) showToast(error.message);
+    } finally {
+      if (favoriteSession.current === session) pending.delete(key);
+    }
+  }, [favoriteOwner, favorites, favoritesError, favoritesLoading, requireAuth, showToast]);
 
-  const isFavorite = useCallback(
-    (type, id) => {
-      if (!currentUser) return false;
-      return (favorites[type] || []).includes(id);
-    },
-    [currentUser, favorites]
-  );
-
-  const totalFavoritesCount = currentUser
-    ? Object.values(favorites).reduce((acc, list) => acc + list.length, 0)
-    : 0;
+  const isFavorite = (type, id) => (favorites[type] || []).some(item => String(item.id) === String(id));
+  const totalFavoritesCount = Object.values(favorites).reduce((total, rows) => total + rows.length, 0);
 
   const openModal = useCallback(
     (type, data = null) => {
@@ -692,6 +698,9 @@ export function AppProvider({ children }) {
         selectedLocation,
         setSelectedLocation,
         favorites,
+        favoritesError,
+        favoritesLoading,
+        retryFavorites,
         toggleFavorite,
         isFavorite,
         totalFavoritesCount,

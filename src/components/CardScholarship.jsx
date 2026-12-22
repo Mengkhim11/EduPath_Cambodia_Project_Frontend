@@ -11,11 +11,7 @@ export function CardScholarship({ scholarship }) {
     <div className="bg-white rounded-16 border border-[#e2ebf3] shadow-card hover:shadow-lg transition-all duration-300 flex flex-col overflow-hidden group">
       {/* Scholarship Image */}
       <div className="relative h-[148px] w-full overflow-hidden bg-slate-100">
-        <img
-          src={scholarship.image}
-          alt={scholarship.title}
-          className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
-        />
+        {scholarship.image && <img src={scholarship.image} alt="" className="w-full h-full object-cover" />}
         {/* Tuition Support Badge */}
         <div className="absolute top-3 left-3">
           <BadgeTeal label={scholarship.badge || "Tuition support"} />

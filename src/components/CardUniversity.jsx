@@ -11,11 +11,17 @@ export function CardUniversity({ university }) {
     <div className="bg-white rounded-16 border border-[#e2ebf3] shadow-card hover:shadow-lg transition-all duration-300 flex flex-col overflow-hidden group">
       {/* Campus Image Header */}
       <div className="relative h-[180px] w-full overflow-hidden bg-slate-100">
-        <img
-          src={university.image}
-          alt={university.name}
-          className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
-        />
+        {!university.image ? (
+          <div className="grid h-full place-items-center bg-[#eaf7ff]" aria-hidden="true">
+            <img src="/assets/icon-cap.svg" alt="" className="size-12 opacity-60" />
+          </div>
+        ) : (
+          <img
+            src={university.image}
+            alt={university.name}
+            className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
+          />
+        )}
         {/* Bookmark/Favorite button */}
         <button
           onClick={(e) => {
@@ -59,7 +65,7 @@ export function CardUniversity({ university }) {
         {/* Tags */}
         <div className="flex items-center gap-1.5 pt-0.5">
           <BadgeTeal label={university.type} />
-          <BadgeInfo label={university.ranking} />
+          {university.ranking && <BadgeInfo label={university.ranking} />}
         </div>
 
         {/* Description */}

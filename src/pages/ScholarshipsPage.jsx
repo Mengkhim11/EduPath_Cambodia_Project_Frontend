@@ -1,19 +1,25 @@
 import React, { useState } from 'react';
-import { useApp } from '../context/AppContext';
 import { CardScholarship } from '../components/CardScholarship';
 import { BannerAiGuidance } from '../components/BannerAiGuidance';
-import { scholarshipsData } from '../data/mockData';
+
+import { catalogService } from '../services/catalogService';
+import { useCatalog } from '../hooks/useCatalog';
+import { CatalogStatus } from '../components/CatalogStatus';
+
+const load = () => catalogService.list('scholarships');
 
 export function ScholarshipsPage() {
+  const result = useCatalog(load);
+  const scholarshipsData = result.items;
   const [filterType, setFilterType] = useState('All');
 
   const filterTabs = ['All', 'Undergraduate', 'Graduate', 'International'];
 
   const filtered = scholarshipsData.filter((s) => {
     if (filterType === 'All') return true;
-    if (filterType === 'Undergraduate') return s.meta.toLowerCase().includes('undergraduate');
-    if (filterType === 'Graduate') return s.meta.toLowerCase().includes('graduate');
-    if (filterType === 'International') return !s.meta.toLowerCase().includes('cambodia') || s.meta.toLowerCase().includes('france') || s.meta.toLowerCase().includes('japan');
+    if (filterType === 'Undergraduate') return ['associate', 'bachelor'].includes(s.degree_level);
+    if (filterType === 'Graduate') return ['master', 'phd'].includes(s.degree_level);
+    if (filterType === 'International') return Boolean(s.country && s.country.toLowerCase() !== 'cambodia');
     return true;
   });
 
@@ -58,6 +64,7 @@ export function ScholarshipsPage() {
 
         {/* Scholarships Grid */}
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
+          <CatalogStatus {...result} empty={!filtered.length} label="scholarships" />
           {filtered.map((s) => (
             <CardScholarship key={s.id} scholarship={s} />
           ))}

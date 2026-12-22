@@ -90,11 +90,11 @@ function AppContent() {
 
   return (
     <div className="flex flex-col min-h-screen bg-[#f8fbfe] text-[#071b38]">
-      <Navigation />
+      {currentPage !== 'admin' && <Navigation />}
       <main className="flex-1 w-full">
         {renderPage()}
       </main>
-      <Footer />
+      {currentPage !== 'admin' && <Footer />}
       <Modal />
     </div>
   );

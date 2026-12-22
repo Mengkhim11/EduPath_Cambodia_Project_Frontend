@@ -1,19 +1,26 @@
 import React, { useState } from 'react';
 import { useApp } from '../context/AppContext';
 import { Button } from './Button';
+import { catalogService } from '../services/catalogService';
 
 export function Footer() {
   const { navigateTo, showToast } = useApp();
   const [email, setEmail] = useState('');
 
-  const handleSubscribe = (e) => {
-    e.preventDefault();
-    if (!email || !email.includes('@')) {
-      showToast('Please enter a valid email address.');
-      return;
+  const [submitting, setSubmitting] = useState(false);
+  const handleSubscribe = async (event) => {
+    event.preventDefault();
+    if (submitting) return;
+    setSubmitting(true);
+    try {
+      const response = await catalogService.subscribe(email);
+      showToast(response.message);
+      setEmail('');
+    } catch (error) {
+      showToast(error.message);
+    } finally {
+      setSubmitting(false);
     }
-    showToast('Thank you for subscribing to EduPath Cambodia updates!');
-    setEmail('');
   };
 
   return (
@@ -86,7 +93,7 @@ export function Footer() {
           <div className="lg:col-span-4 flex flex-col gap-3.5">
             <h4 className="text-[15px] font-semibold text-white tracking-tight">Subscribe to our newsletter</h4>
             <p className="text-[13px] leading-[20px] text-[#c2d1e0]">
-              Get weekly updates on national university admissions, scholarship deadlines, and upcoming student seminars.
+              Sign up for updates on university admissions, scholarships, and student events.
             </p>
             <form onSubmit={handleSubscribe} className="flex flex-col sm:flex-row gap-2.5 pt-1">
               <input
@@ -98,6 +105,7 @@ export function Footer() {
               />
               <Button
                 type="submit"
+                disabled={submitting}
                 label="Subscribe"
                 style="Primary"
                 className="py-2.5 px-5 text-[14px] bg-[#006cf9] hover:bg-[#005ad4]"
@@ -112,7 +120,7 @@ export function Footer() {
           <div className="flex gap-6 text-[12.5px]">
             <a href="#" className="hover:text-white">Privacy Policy</a>
             <a href="#" className="hover:text-white">Terms of Service</a>
-            <a href="#" className="hover:text-white">Contact Admissions</a>
+            <button type="button" onClick={() => navigateTo('universities')} className="hover:text-white">Find university contacts</button>
           </div>
         </div>
       </div>

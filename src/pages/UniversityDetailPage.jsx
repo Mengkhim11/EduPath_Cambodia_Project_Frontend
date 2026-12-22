@@ -1,23 +1,75 @@
-import React, { useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
+import { catalogService } from '../services/catalogService';
+import { useCatalog } from '../hooks/useCatalog';
+import { CatalogStatus } from '../components/CatalogStatus';
+import { CardScholarship } from '../components/CardScholarship';
 import { useApp } from '../context/AppContext';
 import { BadgeInfo, BadgeTeal } from '../components/Badge';
 import { Button } from '../components/Button';
 import { BannerAiGuidance } from '../components/BannerAiGuidance';
-import { CardMajor } from '../components/CardMajor';
-import { universitiesData, majorsData } from '../data/mockData';
+import { universityService } from '../services/universityService';
 
 export function UniversityDetailPage() {
-  const { selectedUniversityId, navigateTo, isFavorite, toggleFavorite, openModal, showToast } = useApp();
-  const [activeTab, setActiveTab] = useState('Overview');
+  const { selectedUniversityId, navigateTo } = useApp();
+  const id = String(selectedUniversityId ?? '');
+  const [result, setResult] = useState(null);
+  const [attempt, setAttempt] = useState(0);
+  const isDatabaseId = /^[1-9]\d*$/.test(id);
 
-  const university = universitiesData.find((u) => u.id === selectedUniversityId) || universitiesData[0];
+  useEffect(() => {
+    if (!isDatabaseId) return;
+    let ignore = false;
+    universityService.getById(id).then(({ data }) => {
+      if (!ignore) setResult({ id, attempt, university: data });
+    }).catch((error) => {
+      if (!ignore) setResult({ id, attempt, error });
+    });
+    return () => { ignore = true; };
+  }, [id, isDatabaseId, attempt]);
+
+  const current = result?.id === id && result.attempt === attempt ? result : null;
+  const university = current?.university;
+  if (!university) {
+    if (isDatabaseId && !current) return <p role="status" className="p-12 text-center">Loading university…</p>;
+    const error = current?.error;
+    return (
+      <div className="mx-auto flex max-w-xl flex-col items-center gap-4 p-12 text-center">
+        <h1 className="text-xl font-bold">{error && error.status !== 404 ? 'Could not load this university' : 'University not found'}</h1>
+        {error && error.status !== 404 && <Button label="Try again" onClick={() => setAttempt((value) => value + 1)} />}
+        <Button label="Back to universities" style="Secondary" onClick={() => navigateTo('universities')} />
+      </div>
+    );
+  }
+  return <UniversityDetails key={id} university={university} />;
+}
+
+function UniversityDetails({ university }) {
+  const { navigateTo, isFavorite, toggleFavorite, openModal } = useApp();
+  const [activeTab, setActiveTab] = useState('Overview');
   const saved = isFavorite('universities', university.id);
 
-  // Filter majors offered at this university
-  const universityMajors = majorsData.filter((m) => 
-    m.universitiesOffering.includes(university.shortName) || m.universitiesOffering.includes(university.name)
-  );
-
+  const { website, admissionSteps: admissions } = university;
+  const loadScholarships = useCallback(() => catalogService.list('scholarships', { universityId: university.id, status: 'active' }), [university.id]);
+  const scholarshipList = useCatalog(loadScholarships, activeTab === 'Scholarships');
+  const facilities = Array.isArray(university.facilities)
+    ? university.facilities.filter((item) => typeof item === 'string') : [];
+  const reference = university.referenceProfile;
+  const guide = reference?.guide;
+  const reportedClosed = reference?.campusStatus?.status === 'reported_closed';
+  const networkPrograms = reference?.networkPrograms;
+  const generalAdmission = reference?.generalAdmission;
+  const admissionNotes = (reference?.notes || []).filter((note) =>
+    /tuition|fees?|admission|entrance|intake|application|scholarship|entry|enrol/i.test(note));
+  const historicalImage = Boolean(guide && university.image?.startsWith('/assets/universities/guide-2021-'));
+  const departments = Array.isArray(university.departments) ? university.departments : [];
+  const fee = (university.tuitionMin != null || university.tuitionMax != null)
+    ? [university.tuitionMin, university.tuitionMax].filter((amount) => amount != null)
+    : [];
+  const formatFee = (amount) => new Intl.NumberFormat('en-US', { style: 'currency',
+    currency: university.currency || 'USD', maximumFractionDigits: 2 }).format(Number(amount));
+  const tuition = fee.length > 0
+    ? `${formatFee(fee[0])}${fee.length > 1 && Number(fee[0]) !== Number(fee[1]) ? ` – ${formatFee(fee[1])}` : ''} / ${university.tuitionPeriod || 'year'}`
+    : null;
   const tabs = [
     'Overview',
     'Programs',
@@ -44,7 +96,7 @@ export function UniversityDetailPage() {
           </h1>
 
           <p className="text-[16px] text-[#071b38]/80 max-w-[840px]">
-            Explore an accredited higher education institution in Cambodia’s capital, empowering the next generation of leaders.
+            {university.type} higher education institution in {university.location}.
           </p>
         </div>
       </section>
@@ -52,7 +104,14 @@ export function UniversityDetailPage() {
       {/* Main Container */}
       <div className="max-w-[1200px] mx-auto px-6 sm:px-12 py-8 flex flex-col gap-8 w-full">
         
+        {reportedClosed && (
+          <div role="status" className="rounded-16 border border-amber-200 bg-amber-50 px-5 py-4">
+            <h2 className="text-base font-bold text-amber-950">Campus reported closed</h2>
+            <p className="mt-1 text-sm leading-6 text-amber-950">{reference.campusStatus.text}</p>
+          </div>
+        )}
         {/* 2. Campus Panorama Image Banner */}
+        {university.hasCampusImage && (
         <div className="relative h-[280px] sm:h-[340px] w-full rounded-20 overflow-hidden shadow-card border border-[#e2ebf3]">
           <img
             src={university.image}
@@ -61,17 +120,19 @@ export function UniversityDetailPage() {
           />
           <div className="absolute inset-0 bg-gradient-to-t from-black/50 via-transparent to-transparent" />
           <div className="absolute bottom-4 left-6 text-white text-[13px] font-medium bg-black/40 backdrop-blur-sm px-3 py-1 rounded-8">
-            Main Campus Grounds · {university.location}
+            {university.location}{historicalImage ? ' · MoEYS guide, 2021' : ''}
           </div>
         </div>
+
+        )}
 
         {/* 3. University Identity & Actions */}
         <div className="flex flex-col md:flex-row items-start justify-between gap-6 pb-4 border-b border-[#e2ebf3]">
           <div className="flex flex-col gap-2">
             <div className="flex items-center gap-2">
               <BadgeInfo label={university.type} />
-              <BadgeTeal label={university.ranking} />
-              <span className="text-[13px] text-[#637b97]">Est. {university.established}</span>
+              {university.ranking && <BadgeTeal label={university.ranking} />}
+              {university.established && <span className="text-[13px] text-[#637b97]">Est. {university.established}</span>}
             </div>
             <h2 className="text-[26px] sm:text-[30px] font-bold text-[#071b38]">
               {university.name}
@@ -88,14 +149,16 @@ export function UniversityDetailPage() {
               className="w-full sm:w-auto px-6 py-3 text-[14px]"
               onClick={() => toggleFavorite('universities', university.id, university.name)}
             />
+            {(website || university.sourceUrl) && (
             <a
-              href={university.website}
+              href={website || university.sourceUrl}
               target="_blank"
               rel="noreferrer"
               className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-6 py-3 rounded-14 font-semibold text-[14px] bg-[#006cf9] text-white hover:bg-[#005ad4] transition-colors text-center"
             >
-              <span>Visit Official Website ↗</span>
+              <span>{website ? 'Visit Official Website ↗' : 'View directory source ↗'}</span>
             </a>
+            )}
           </div>
         </div>
 
@@ -127,15 +190,32 @@ export function UniversityDetailPage() {
               <>
                 <section className="flex flex-col gap-3">
                   <h3 className="text-[22px] font-bold text-[#071b38]">
-                    A place to explore your potential
+                    University overview
                   </h3>
                   <p className="text-[15px] leading-[26px] text-[#071b38]/85">
                     {university.overviewText}
                   </p>
                 </section>
 
+                {departments.length > 0 && (
+                  <section className="flex flex-col gap-3">
+                    <h3 className="text-[22px] font-bold text-[#071b38]">Faculties and departments</h3>
+                    <StudyAreaList items={departments} />
+                  </section>
+                )}
+                {networkPrograms?.items?.length > 0 && <NetworkStudyAreas programs={networkPrograms} />}
+                {guide?.studyAreas?.length > 0 && (
+                  <HistoricalStudyAreas guide={guide} />
+                )}
+                {reference?.notes?.length > 0 && (
+                  <section className="flex flex-col gap-3">
+                    <h3 className="text-[22px] font-bold text-[#071b38]">University notices and fees</h3>
+                    {reference.notes.map(note => <p key={note} className="text-sm leading-6 text-[#637b97]">{note}</p>)}
+                  </section>
+                )}
+
                 {/* Featured Programs Section */}
-                <section className="flex flex-col gap-4">
+                {university.programs.length > 0 && <section className="flex flex-col gap-4">
                   <div className="flex items-center justify-between">
                     <h3 className="text-[22px] font-bold text-[#071b38]">
                       Featured Academic Programs
@@ -149,7 +229,7 @@ export function UniversityDetailPage() {
                   </div>
 
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                    {university.programs.map((prog) => (
+                    {university.programs.slice(0, 4).map((prog) => (
                       <div key={prog.id} className="bg-white rounded-16 p-5 border border-[#e2ebf3] shadow-card flex flex-col justify-between">
                         <div>
                           <BadgeTeal label={prog.degree} className="mb-2" />
@@ -157,7 +237,7 @@ export function UniversityDetailPage() {
                             {prog.name}
                           </h4>
                           <p className="text-[12.5px] text-[#006cf9] font-medium mb-2">
-                            {prog.faculty} · {prog.duration} ({prog.credits} credits)
+                            {[prog.faculty, prog.duration, prog.credits ? `${prog.credits} credits` : null].filter(Boolean).join(' · ')}
                           </p>
                           <p className="text-[13px] leading-[20px] text-[#637b97] line-clamp-2">
                             {prog.description}
@@ -172,7 +252,7 @@ export function UniversityDetailPage() {
                       </div>
                     ))}
                   </div>
-                </section>
+                </section>}
 
                 {/* Admission Steps Section */}
                 <section className="flex flex-col gap-4">
@@ -180,7 +260,8 @@ export function UniversityDetailPage() {
                     Your application, one step at a time
                   </h3>
                   <div className="flex flex-col gap-3">
-                    {university.admissionSteps.map((step) => (
+                    {admissions.length === 0 && <p className="text-sm text-[#637b97]">No verified admission requirements are listed.</p>}
+                    {admissions.map((step) => (
                       <div key={step.step} className="bg-[#f8fbfe] border border-[#e2ebf3] rounded-14 p-4 flex items-start gap-4">
                         <span className="size-8 rounded-full bg-[#006cf9] text-white flex items-center justify-center font-bold text-[13px] shrink-0 mt-0.5">
                           {step.step}
@@ -204,15 +285,17 @@ export function UniversityDetailPage() {
             {activeTab === 'Programs' && (
               <div className="flex flex-col gap-4">
                 <h3 className="text-[22px] font-bold text-[#071b38]">
-                  All Available Programs & Faculties
+                  Academic programs
                 </h3>
+                {departments.length > 0 && <StudyAreaList items={departments} />}
+                {!university.programs.length && <p className="text-sm text-[#637b97]">{reportedClosed ? 'Current program intake is unconfirmed due to the reported closure.' : 'No current campus-specific bachelor programs have been independently verified yet.'}</p>}
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   {university.programs.map((prog) => (
                     <div key={prog.id} className="bg-white rounded-16 p-5 border border-[#e2ebf3] shadow-card flex flex-col justify-between">
                       <div>
                         <BadgeTeal label={prog.degree} className="mb-2" />
                         <h4 className="text-[16px] font-bold text-[#071b38] mb-1">{prog.name}</h4>
-                        <p className="text-[12.5px] text-[#006cf9] font-medium mb-2">{prog.faculty} · {prog.duration}</p>
+                        <p className="text-[12.5px] text-[#006cf9] font-medium mb-2">{[prog.faculty, prog.duration].filter(Boolean).join(' · ')}</p>
                         <p className="text-[13px] text-[#637b97]">{prog.description}</p>
                       </div>
                       <Button
@@ -224,6 +307,8 @@ export function UniversityDetailPage() {
                     </div>
                   ))}
                 </div>
+                {networkPrograms?.items?.length > 0 && <NetworkStudyAreas programs={networkPrograms} />}
+                {guide?.studyAreas?.length > 0 && <HistoricalStudyAreas guide={guide} />}
               </div>
             )}
 
@@ -231,13 +316,24 @@ export function UniversityDetailPage() {
             {activeTab === 'Admissions' && (
               <div className="flex flex-col gap-6">
                 <h3 className="text-[22px] font-bold text-[#071b38]">Admissions Guide & Requirements</h3>
+                <section className="rounded-16 border border-[#e2ebf3] bg-white p-5">
+                  <h4 className="mb-2 font-bold text-[#071b38]">Published undergraduate tuition</h4>
+                  {tuition ? <p className="text-xl font-bold text-[#006cf9]">{tuition}</p>
+                    : <p className="text-sm text-[#637b97]">{reportedClosed ? 'Current tuition is unconfirmed due to the reported closure.' : 'A current institution-wide fee has not been verified. Ask the admissions office for the exact program fees.'}</p>}
+                </section>
                 <div className="bg-[#f8fbfe] rounded-16 p-6 border border-[#e2ebf3] flex flex-col gap-4">
-                  <h4 className="text-[16px] font-bold text-[#071b38]">Undergraduate Admission Window</h4>
-                  <p className="text-[14px] text-[#637b97] leading-relaxed">
-                    Applications open following the release of the national high school examination (BacII) results by the Ministry of Education, Youth and Sport (MoEYS).
-                  </p>
+                  {admissions.length === 0 && (
+                    <p className="text-sm text-[#637b97]">{reportedClosed ? 'Current admission is unconfirmed due to the reported closure.' : 'Institution-specific admission criteria have not been verified.'}</p>
+                  )}
+                  {!admissions.length && !reportedClosed && generalAdmission && (
+                    <div className="rounded-12 bg-white border border-[#e2ebf3] p-4">
+                      <h4 className="mb-1 text-sm font-bold text-[#071b38]">General Cambodia entry guidance</h4>
+                      <p className="text-sm leading-6 text-[#637b97]">{generalAdmission.text}</p>
+                      <a href={generalAdmission.url} target="_blank" rel="noreferrer" className="mt-2 inline-block text-sm font-semibold text-[#006cf9]">{generalAdmission.title} ↗</a>
+                    </div>
+                  )}
                   <div className="flex flex-col gap-3 pt-2">
-                    {university.admissionSteps.map(s => (
+                    {admissions.map(s => (
                       <div key={s.step} className="flex gap-3">
                         <span className="font-bold text-[#006cf9]">{s.step}.</span>
                         <div>
@@ -248,6 +344,12 @@ export function UniversityDetailPage() {
                     ))}
                   </div>
                 </div>
+                {admissionNotes.length > 0 && (
+                  <section className="flex flex-col gap-3">
+                    <h4 className="text-[18px] font-bold text-[#071b38]">Program fees and admission details</h4>
+                    {admissionNotes.map(note => <p key={note} className="text-sm leading-6 text-[#637b97]">{note}</p>)}
+                  </section>
+                )}
               </div>
             )}
 
@@ -256,21 +358,8 @@ export function UniversityDetailPage() {
               <div className="flex flex-col gap-4">
                 <h3 className="text-[22px] font-bold text-[#071b38]">Scholarships & Financial Aid</h3>
                 <div className="grid grid-cols-1 gap-3">
-                  {university.scholarshipsAvailable.map((sch, i) => (
-                    <div key={i} className="bg-white rounded-14 p-4 border border-[#e2ebf3] shadow-sm flex items-center justify-between">
-                      <div>
-                        <BadgeTeal label="Tuition Support" className="mb-1" />
-                        <h4 className="text-[15px] font-bold text-[#071b38]">{sch}</h4>
-                        <p className="text-[13px] text-[#637b97]">Inquire directly with the Academic Affairs office or MoEYS portal.</p>
-                      </div>
-                      <Button
-                        label="Learn More"
-                        style="Secondary"
-                        className="py-2 px-3 text-[13px]"
-                        onClick={() => showToast('Opening scholarship guidelines...')}
-                      />
-                    </div>
-                  ))}
+                  <CatalogStatus {...scholarshipList} empty={!scholarshipList.items.length} label="scholarships" />
+                  {scholarshipList.items.map(scholarship => <CardScholarship key={scholarship.id} scholarship={scholarship} />)}
                 </div>
               </div>
             )}
@@ -279,11 +368,9 @@ export function UniversityDetailPage() {
             {activeTab === 'Campus life' && (
               <div className="flex flex-col gap-4">
                 <h3 className="text-[22px] font-bold text-[#071b38]">Student Life & Facilities</h3>
-                <p className="text-[14px] leading-relaxed text-[#637b97]">
-                  Enjoy vibrant student associations, language exchange clubs, sports tournaments, high-speed campus Wi-Fi, modern library study carrels, and research maker spaces.
-                </p>
+                {facilities.length === 0 && <p className="text-sm text-[#637b97]">No verified facilities are listed.</p>}
                 <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 pt-2">
-                  {['Central Library', 'Robotics & STEM Labs', 'Student Cafeterias', 'Basketball & Futsal Courts', 'Language Resource Centers', 'Innovation Hub'].map(f => (
+                  {facilities.map(f => (
                     <div key={f} className="bg-[#f8fbfe] border border-[#e2ebf3] rounded-12 p-3 text-[13px] font-semibold text-[#071b38] flex items-center gap-2">
                       <span className="w-2 h-2 rounded-full bg-[#006cf9]" />
                       {f}
@@ -308,7 +395,7 @@ export function UniversityDetailPage() {
 
             <div>
               <span className="text-[12px] font-bold text-[#637b97] uppercase tracking-wider block">Study options</span>
-              <p className="text-[14px] font-semibold text-[#071b38] mt-0.5">Undergraduate & postgraduate</p>
+              <p className="text-[14px] font-semibold text-[#071b38] mt-0.5">{university.programs.length ? `${university.programs.length} listed programs` : guide?.studyAreas?.length ? `${guide.studyAreas.length} study areas in 2021 guide` : 'No verified programs listed'}</p>
             </div>
 
             <div>
@@ -321,6 +408,42 @@ export function UniversityDetailPage() {
               <p className="text-[14px] font-semibold text-[#071b38] mt-0.5">Explore available support</p>
             </div>
 
+            {tuition && (
+              <div>
+                <span className="block text-xs font-bold uppercase tracking-wide text-[#637b97]">Published tuition</span>
+                <p className="text-sm font-semibold text-[#071b38]">{tuition}</p>
+              </div>
+            )}
+            {(university.email || university.phone) && (
+              <div>
+                <span className="block text-xs font-bold uppercase tracking-wide text-[#637b97]">Contact</span>
+                {university.email && <p className="break-words text-sm text-[#071b38]">{university.email}</p>}
+                {university.phone && <p className="text-sm text-[#071b38]">{university.phone}</p>}
+              </div>
+            )}
+            {university.sourceUrl && (
+              <a href={university.sourceUrl} target="_blank" rel="noreferrer" className="text-sm font-semibold text-[#006cf9] hover:underline">
+                View information source ↗
+              </a>
+            )}
+
+            {guide && (
+              <div className="border-t border-slate-100 pt-4 flex flex-col gap-2">
+                <span className="block text-xs font-bold uppercase tracking-wide text-[#637b97]">2021 guide contacts</span>
+                <p className="text-xs text-[#637b97]">Historical directory information. Confirm validity before using. Printed page {guide.printedPage}.</p>
+                {guide.websites?.map(value => <p key={value} className="break-words text-sm text-[#071b38]">{value}</p>)}
+                {guide.emails?.map(value => <p key={value} className="break-words text-sm text-[#071b38]">{value}</p>)}
+                {guide.phones?.map(value => <p key={value} className="break-words text-sm text-[#071b38]">{value}</p>)}
+              </div>
+            )}
+            {reference?.officialSources?.length > 0 && (
+              <div className="border-t border-slate-100 pt-4 flex flex-col gap-2">
+                <span className="block text-xs font-bold uppercase tracking-wide text-[#637b97]">Official references</span>
+                {reference.officialSources.map(source => (
+                  <a key={source.url} href={source.url} target="_blank" rel="noreferrer" className="text-sm font-semibold text-[#006cf9] hover:underline">{source.title} ↗</a>
+                ))}
+              </div>
+            )}
             <Button
               label="Explore Scholarships  →"
               style="Primary"
@@ -328,9 +451,6 @@ export function UniversityDetailPage() {
               onClick={() => navigateTo('scholarships')}
             />
 
-            <p className="text-[12px] text-[#637b97] leading-relaxed italic text-center">
-              Program and admission details are updated from official public catalogs.
-            </p>
           </div>
 
         </div>
@@ -341,4 +461,28 @@ export function UniversityDetailPage() {
       </div>
     </div>
   );
+}
+
+function StudyAreaList({ items }) {
+  return <ul className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+    {items.map(item => (
+      <li key={item} className="rounded-12 bg-[#f8fbfe] border border-[#e2ebf3] p-3 text-sm text-[#071b38]">{item}</li>
+    ))}
+  </ul>;
+}
+
+function NetworkStudyAreas({ programs }) {
+  return <section className="flex flex-col gap-3">
+    <h3 className="text-[22px] font-bold text-[#071b38]">University-wide study options</h3>
+    <p className="text-sm text-[#637b97]">{programs.scope}</p>
+    <StudyAreaList items={programs.items} />
+  </section>;
+}
+
+function HistoricalStudyAreas({ guide }) {
+  return <section className="flex flex-col gap-3">
+    <h3 className="text-[22px] font-bold text-[#071b38]">Selected study areas in the 2021 guide</h3>
+    <p className="text-sm text-[#637b97]">Selected translated study fields from the MoEYS higher education guide, printed page {guide.printedPage}. Confirm current availability with the institution.</p>
+    <StudyAreaList items={guide.studyAreas} />
+  </section>;
 }

@@ -303,7 +303,7 @@ export function AuthPage() {
             {[
               {
                 icon: GraduationCap,
-                title: '14+ Cambodian Universities & 150+ Majors',
+                title: 'Cambodian Universities & Majors',
                 desc: 'Compare tuition fees, locations, and degree requirements side by side.',
                 accent: 'bg-[#006cf9]/25 text-blue-200',
               },

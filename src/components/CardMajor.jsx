@@ -1,70 +1,31 @@
 import React from 'react';
+import { ArrowUpRight, Bookmark, Building2 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
-import { BadgeInfo, BadgeTeal } from './Badge';
-import { Button } from './Button';
 
 export function CardMajor({ major }) {
   const { openModal, isFavorite, toggleFavorite } = useApp();
   const saved = isFavorite('majors', major.id);
+  const schoolCount = major.universities?.length ?? major.universitiesOffering?.length;
 
   return (
-    <div className="bg-white rounded-16 border border-[#e2ebf3] shadow-card hover:shadow-lg transition-all duration-300 p-5 flex flex-col justify-between group">
-      <div>
-        <div className="flex items-start justify-between gap-3 mb-2.5">
-          <BadgeTeal label={major.category} />
-          <button
-            onClick={() => toggleFavorite('majors', major.id, major.name)}
-            title={saved ? "Remove from saved" : "Save major"}
-            className="size-8 rounded-full bg-slate-50 hover:bg-slate-100 flex items-center justify-center transition-all cursor-pointer"
-          >
-            <svg 
-              className={`w-4 h-4 ${saved ? 'text-[#006cf9] fill-[#006cf9]' : 'text-slate-500'}`} 
-              fill={saved ? "currentColor" : "none"} 
-              stroke="currentColor" 
-              viewBox="0 0 24 24"
-            >
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 5a2 2 0 012-2h10a2 2 0 012 2v16l-7-3.5L5 21V5z" />
-            </svg>
-          </button>
-        </div>
-
-        <h3 
-          onClick={() => openModal('major-detail', major)}
-          className="text-[17px] font-bold text-[#071b38] leading-snug hover:text-[#006cf9] cursor-pointer mb-1.5"
-        >
-          {major.name}
-        </h3>
-
-        <p className="text-[13px] font-medium text-[#006cf9] mb-2.5">
-          {major.degree} · {major.duration}
-        </p>
-
-        <p className="text-[13.5px] leading-[21px] text-[#637b97] line-clamp-3 mb-4">
-          {major.description}
-        </p>
-
-        {/* Offered at universities */}
-        <div className="flex items-center gap-1.5 flex-wrap mb-4">
-          <span className="text-[12px] text-[#637b97]">Offered at:</span>
-          {major.universitiesOffering.map((uni) => (
-            <span key={uni} className="bg-slate-100 text-[#071b38] px-2 py-0.5 rounded text-[11px] font-semibold">
-              {uni}
-            </span>
-          ))}
-        </div>
+    <article className="group relative flex min-w-0 flex-col overflow-hidden rounded-16 border border-[#d5e3f1] bg-white transition-colors hover:border-[#7eade3] focus-within:border-[#006cf9] motion-reduce:transition-none">
+      <div className="flex min-h-24 flex-1 flex-col justify-center px-4 py-4 pr-16 sm:px-5 sm:pr-16">
+        {major.degree && <span className="mb-1 text-xs font-semibold text-[#355b81]">{major.degree}</span>}
+        <h3 className="break-words text-lg font-bold leading-6 text-[#071b38] group-hover:text-[#005acb]">{major.name}</h3>
       </div>
-
-      <div className="pt-3 border-t border-slate-100 flex items-center justify-between gap-2">
-        <span className="text-[12px] text-[#637b97] font-medium">
-          Top Career Track
+      <div className="flex min-h-11 items-center justify-between gap-3 border-t border-[#e4eef7] bg-[#f5faff] px-4 py-2 text-sm font-medium text-[#2f5477] sm:px-5">
+        <span className="flex items-center gap-2">
+          <Building2 className="size-4 shrink-0" aria-hidden="true" />
+          {schoolCount == null ? 'View details' : schoolCount === 0 ? 'No schools listed' : `${schoolCount} ${schoolCount === 1 ? 'university' : 'universities'}`}
         </span>
-        <Button
-          label="View major"
-          style="Secondary"
-          className="py-2 px-4 text-[13px] rounded-10"
-          onClick={() => openModal('major-detail', major)}
-        />
+        <ArrowUpRight className="size-4 shrink-0 text-[#005acb]" aria-hidden="true" />
       </div>
-    </div>
+      <button type="button" aria-label={`View ${major.name} details`} aria-haspopup="dialog" onClick={() => openModal('major-detail', major)}
+        className="absolute inset-0 cursor-pointer rounded-16 focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[#006cf9]" />
+      <button type="button" aria-label={`Save ${major.name}`} aria-pressed={saved} onClick={() => toggleFavorite('majors', major.id)}
+        className={`absolute right-2.5 top-2.5 grid size-11 place-items-center rounded-10 hover:bg-[#eaf7ff] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#006cf9] ${saved ? 'text-[#005acb]' : 'text-[#526e8c]'}`}>
+        <Bookmark className={`size-[18px] ${saved ? 'fill-current' : ''}`} aria-hidden="true" />
+      </button>
+    </article>
   );
 }

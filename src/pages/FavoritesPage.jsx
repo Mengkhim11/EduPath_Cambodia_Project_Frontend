@@ -5,16 +5,13 @@ import { CardMajor } from '../components/CardMajor';
 import { CardScholarship } from '../components/CardScholarship';
 import { CardEvent } from '../components/CardEvent';
 import { Button } from '../components/Button';
-import { universitiesData, majorsData, scholarshipsData, eventsData } from '../data/mockData';
+import { CatalogStatus } from '../components/CatalogStatus';
 
 export function FavoritesPage() {
-  const { favorites, navigateTo } = useApp();
+  const { favorites, favoritesError, favoritesLoading, retryFavorites, navigateTo } = useApp();
   const [activeTab, setActiveTab] = useState('all');
-
-  const savedUniversities = universitiesData.filter(u => (favorites.universities || []).includes(u.id));
-  const savedMajors = majorsData.filter(m => (favorites.majors || []).includes(m.id));
-  const savedScholarships = scholarshipsData.filter(s => (favorites.scholarships || []).includes(s.id));
-  const savedEvents = eventsData.filter(e => (favorites.events || []).includes(e.id));
+  const { universities: savedUniversities = [], majors: savedMajors = [],
+    scholarships: savedScholarships = [], events: savedEvents = [] } = favorites;
 
   const totalCount = savedUniversities.length + savedMajors.length + savedScholarships.length + savedEvents.length;
 
@@ -61,7 +58,9 @@ export function FavoritesPage() {
           ))}
         </div>
 
-        {totalCount === 0 ? (
+        <CatalogStatus loading={favoritesLoading} error={favoritesError} retry={retryFavorites} label="saved items" />
+
+        {totalCount === 0 && !favoritesLoading && !favoritesError ? (
           <div className="bg-white rounded-20 p-12 border border-[#e2ebf3] text-center flex flex-col items-center justify-center gap-4 my-8">
             <div className="size-16 rounded-full bg-[#eaf7ff] flex items-center justify-center">
               <img src="/assets/nav-favorites.svg" alt="Favorites" className="size-8 opacity-60" />

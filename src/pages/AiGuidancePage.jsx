@@ -17,7 +17,6 @@ import {
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { BadgeTeal, BadgeInfo } from '../components/Badge';
-import { aiGuidanceQuestions, universitiesData } from '../data/mockData';
 import { aiService } from '../services/aiService';
 import { userService } from '../services/userService';
 
@@ -97,16 +96,6 @@ function FormattedMarkdown({ content }) {
   );
 }
 
-function findMatchingUniversityId(uniName = '') {
-  const lower = uniName.toLowerCase();
-  const match = universitiesData.find(
-    (u) =>
-      lower.includes(u.shortName.toLowerCase()) ||
-      lower.includes(u.name.toLowerCase())
-  );
-  return match ? match.id : null;
-}
-
 function normalizeAssessmentQuestions(payload, lang) {
   const sections = Array.isArray(payload) ? payload : payload?.sections || [];
   const flat = sections.flatMap((sec) =>
@@ -135,17 +124,7 @@ function normalizeAssessmentQuestions(payload, lang) {
       })),
     }))
   );
-  if (flat.length > 0) return flat;
-
-  return aiGuidanceQuestions.map((q, idx) => ({
-    id: `fallback_q${idx + 1}`,
-    questionNumber: idx + 1,
-    sectionTitle: 'Career & Study Assessment',
-    title: q.title,
-    allowCustom: true,
-    customPlaceholder: 'Or write your own answer / extra details...',
-    options: q.options.map((o) => ({ id: o.id, text: `${o.label} — ${o.desc}` })),
-  }));
+  return flat;
 }
 
 function buildRecommendationChatSummary(data) {
@@ -164,6 +143,7 @@ function buildRecommendationChatSummary(data) {
 export function AiGuidancePage() {
   const {
     currentUser,
+    showToast,
     navigateTo,
     setSearchQuery,
     aiLaunchRequest,
@@ -183,12 +163,40 @@ export function AiGuidancePage() {
   const [studentProfile, setStudentProfile] = useState(null);
   const [inputText, setInputText] = useState('');
 
-  const messagesEndRef = useRef(null);
+  const chatScrollRef = useRef(null);
   const inputRef = useRef(null);
+  // Tracks whether the user is reading near the bottom of the thread.
+  const stickToBottomRef = useRef(true);
+  const didInitialScrollRef = useRef(false);
 
   useEffect(() => {
-    messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+    const el = chatScrollRef.current;
+    if (!el) return;
+
+    const lastMessage = messages[messages.length - 1];
+    const isOwnMessage = lastMessage?.role === 'user';
+
+    // Never auto-scroll while the user is reading older messages, unless they
+    // just sent a message themselves.
+    if (!stickToBottomRef.current && !isOwnMessage) return;
+
+    // Scroll ONLY the chat thread. Using scrollIntoView() here would also scroll
+    // the page, which made the whole screen jump on every message.
+    if (!didInitialScrollRef.current) {
+      el.scrollTop = el.scrollHeight;
+      didInitialScrollRef.current = true;
+    } else {
+      el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' });
+    }
+    stickToBottomRef.current = true;
   }, [messages, chatLoading, guidedState.active, guidedState.currentIndex, guidedState.analyzing]);
+
+  const handleChatScroll = () => {
+    const el = chatScrollRef.current;
+    if (!el) return;
+    const distanceFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
+    stickToBottomRef.current = distanceFromBottom < 96;
+  };
 
   // Check AI service health & load student profile if logged in as student
   useEffect(() => {
@@ -328,7 +336,12 @@ export function AiGuidancePage() {
       const res = await aiService.getMajorAssessmentQuestions(selectedLang);
       loadedQuestions = normalizeAssessmentQuestions(res?.data, selectedLang);
     } catch {
-      loadedQuestions = normalizeAssessmentQuestions(null, selectedLang);
+      // Handle unavailable and empty assessments together below.
+    }
+    if (!loadedQuestions.length) {
+      setGuidedState((prev) => ({ ...prev, active: false, loadingQuestions: false }));
+      showToast('Assessment questions are unavailable. Please try again later.');
+      return;
     }
 
     const firstQ = loadedQuestions[0];
@@ -534,13 +547,8 @@ export function AiGuidancePage() {
   };
 
   const handleExploreSchool = (schoolName) => {
-    const matchedId = findMatchingUniversityId(schoolName);
-    if (matchedId) {
-      navigateTo('university-detail', matchedId);
-    } else {
-      setSearchQuery(schoolName.split('-')[0].trim());
-      navigateTo('universities');
-    }
+    setSearchQuery(schoolName.split('-')[0].trim());
+    navigateTo('universities');
   };
 
   const currentGuidedQuestion = useMemo(
@@ -698,7 +706,11 @@ export function AiGuidancePage() {
           </div>
 
           {/* Chat Thread */}
-          <div className="flex-1 overflow-y-auto p-5 sm:p-6 space-y-5 max-h-[540px]">
+          <div
+            ref={chatScrollRef}
+            onScroll={handleChatScroll}
+            className="flex-1 overflow-y-auto p-5 sm:p-6 space-y-5 max-h-[540px]"
+          >
             {messages.map((msg) => (
               <div
                 key={msg.id}
@@ -1095,7 +1107,6 @@ export function AiGuidancePage() {
               </div>
             )}
 
-            <div ref={messagesEndRef} />
           </div>
 
           {/* Chat Input Bar */}

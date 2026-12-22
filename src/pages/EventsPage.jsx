@@ -1,16 +1,23 @@
 import React, { useState } from 'react';
 import { CardEvent } from '../components/CardEvent';
 import { BannerAiGuidance } from '../components/BannerAiGuidance';
-import { eventsData } from '../data/mockData';
+
+import { catalogService } from '../services/catalogService';
+import { useCatalog } from '../hooks/useCatalog';
+import { CatalogStatus } from '../components/CatalogStatus';
+
+const load = () => catalogService.list('events', { status: 'active' });
 
 export function EventsPage() {
+  const result = useCatalog(load);
+  const eventsData = result.items;
   const [filterType, setFilterType] = useState('All');
 
   const filterTabs = ['All', 'In person', 'Seminars', 'Open house'];
 
   const filtered = eventsData.filter((e) => {
     if (filterType === 'All') return true;
-    if (filterType === 'In person') return e.type.toLowerCase().includes('in person');
+    if (filterType === 'In person') return e.event_type !== 'webinar' && Boolean(e.location);
     if (filterType === 'Seminars') return e.type.toLowerCase().includes('seminar');
     if (filterType === 'Open house') return e.type.toLowerCase().includes('open house');
     return true;
@@ -57,6 +64,7 @@ export function EventsPage() {
 
         {/* Events Grid */}
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
+          <CatalogStatus {...result} empty={!filtered.length} label="events" />
           {filtered.map((e) => (
             <CardEvent key={e.id} event={e} />
           ))}

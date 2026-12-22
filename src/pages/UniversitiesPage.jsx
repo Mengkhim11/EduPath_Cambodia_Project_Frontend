@@ -1,27 +1,55 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useApp } from '../context/AppContext';
 import { CardUniversity } from '../components/CardUniversity';
 import { BannerAiGuidance } from '../components/BannerAiGuidance';
 import { Button } from '../components/Button';
-import { universitiesData } from '../data/mockData';
+import { universityService } from '../services/universityService';
+
+const PAGE_SIZE = 12;
 
 export function UniversitiesPage() {
-  const { searchQuery, setSearchQuery, selectedLocation, setSelectedLocation, navigateTo } = useApp();
+  const { searchQuery, setSearchQuery, selectedLocation, setSelectedLocation } = useApp();
   const [selectedType, setSelectedType] = useState('All');
-  const [selectedFaculty, setSelectedFaculty] = useState('All');
+  const [directory, setDirectory] = useState(null);
+  const [loadError, setLoadError] = useState('');
+  const [attempt, setAttempt] = useState(0);
+  const [pageState, setPageState] = useState(null);
 
-  // Filter logic
-  const filteredUniversities = universitiesData.filter((uni) => {
-    const matchesSearch = searchQuery === '' || 
-      uni.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      uni.specialty.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      uni.location.toLowerCase().includes(searchQuery.toLowerCase());
+  useEffect(() => {
+    let ignore = false;
+    universityService.getDirectory().then((universities) => {
+      if (!ignore) setDirectory(universities);
+    }).catch((error) => {
+      if (!ignore) setLoadError(error.message);
+    });
+    return () => { ignore = true; };
+  }, [attempt]);
 
-    const matchesLocation = selectedLocation === 'All locations' || uni.location.toLowerCase().includes(selectedLocation.toLowerCase());
-    const matchesType = selectedType === 'All' || uni.type.toLowerCase().includes(selectedType.toLowerCase());
-
-    return matchesSearch && matchesLocation && matchesType;
+  const universities = directory ?? [];
+  const locations = [...new Set(universities.map((university) => university.province).filter(Boolean))]
+    .sort((a, b) => a.localeCompare(b));
+  if (selectedLocation !== 'All locations' && !locations.includes(selectedLocation)) {
+    locations.unshift(selectedLocation);
+  }
+  const query = searchQuery.trim().toLowerCase();
+  const filteredUniversities = universities.filter((university) => {
+    const searchable = [university.name, university.shortName, university.location,
+      ...university.programs.flatMap(({ name, degree }) => [name, degree])];
+    return searchable.some((value) => value?.toLowerCase().includes(query))
+      && (selectedLocation === 'All locations' || university.province === selectedLocation)
+      && (selectedType === 'All' || university.type === selectedType);
   });
+  const filterKey = JSON.stringify([searchQuery, selectedLocation, selectedType]);
+  const totalPages = Math.max(1, Math.ceil(filteredUniversities.length / PAGE_SIZE));
+  const page = pageState?.filterKey === filterKey ? Math.min(pageState.page, totalPages) : 1;
+  const start = (page - 1) * PAGE_SIZE;
+  const visibleUniversities = filteredUniversities.slice(start, start + PAGE_SIZE);
+  const resetFilters = () => {
+    setSearchQuery('');
+    setSelectedLocation('All locations');
+    setSelectedType('All');
+    setPageState(null);
+  };
 
   return (
     <div className="flex flex-col w-full">
@@ -67,9 +95,7 @@ export function UniversitiesPage() {
               className="bg-[#f8fbfe] border border-[#e2ebf3] rounded-12 px-3 py-2 text-[14px] text-[#071b38] font-medium focus:outline-none cursor-pointer"
             >
               <option value="All locations">All locations</option>
-              <option value="Phnom Penh">Phnom Penh</option>
-              <option value="Siem Reap">Siem Reap</option>
-              <option value="Battambang">Battambang</option>
+              {locations.map((location) => <option key={location} value={location}>{location}</option>)}
             </select>
 
             {/* University Type Filter */}
@@ -86,11 +112,7 @@ export function UniversitiesPage() {
             {/* Clear Filters */}
             {(searchQuery || selectedLocation !== 'All locations' || selectedType !== 'All') && (
               <button
-                onClick={() => {
-                  setSearchQuery('');
-                  setSelectedLocation('All locations');
-                  setSelectedType('All');
-                }}
+                onClick={resetFilters}
                 className="text-[13px] text-[#006cf9] hover:underline font-semibold"
               >
                 Reset
@@ -108,29 +130,47 @@ export function UniversitiesPage() {
             </h2>
           </div>
           <p className="text-[14px] text-[#637b97]">
-            Showing {filteredUniversities.length} {filteredUniversities.length === 1 ? 'university' : 'universities'} matching your criteria
+            {directory && filteredUniversities.length > 0 && (
+              <>Showing {start + 1}–{start + visibleUniversities.length} of {filteredUniversities.length} universities</>
+            )}
           </p>
         </div>
 
+        {loadError ? (
+          <div role="alert" className="rounded-16 border border-[#e2ebf3] bg-white p-8 text-center">
+            <p className="mb-4 text-sm text-[#637b97]">{loadError}</p>
+            <Button label="Try again" onClick={() => {
+              setLoadError('');
+              setAttempt((value) => value + 1);
+            }} />
+          </div>
+        ) : !directory ? (
+          <p role="status" className="py-8 text-center text-[#637b97]">Loading universities…</p>
+        ) : null}
+
         {/* Directory Cards Grid */}
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
-          {filteredUniversities.map((uni) => (
+          {visibleUniversities.map((uni) => (
             <CardUniversity key={uni.id} university={uni} />
           ))}
         </div>
 
-        {filteredUniversities.length === 0 && (
+        {totalPages > 1 && (
+          <nav aria-label="University pages" className="flex items-center justify-center gap-4">
+            <Button label="Previous" style="Secondary" disabled={page === 1} onClick={() => setPageState({ filterKey, page: page - 1 })} />
+            <span aria-live="polite" className="text-sm text-[#637b97]">Page {page} of {totalPages}</span>
+            <Button label="Next" style="Secondary" disabled={page === totalPages} onClick={() => setPageState({ filterKey, page: page + 1 })} />
+          </nav>
+        )}
+
+        {directory && filteredUniversities.length === 0 && (
           <div className="text-center py-12 bg-white rounded-16 border border-[#e2ebf3] p-8">
             <h3 className="text-[18px] font-bold text-[#071b38] mb-1">No universities found</h3>
             <p className="text-[14px] text-[#637b97] mb-4">Try clearing your search query or filters.</p>
             <Button
               label="Reset Filters"
               style="Primary"
-              onClick={() => {
-                setSearchQuery('');
-                setSelectedLocation('All locations');
-                setSelectedType('All');
-              }}
+              onClick={resetFilters}
             />
           </div>
         )}

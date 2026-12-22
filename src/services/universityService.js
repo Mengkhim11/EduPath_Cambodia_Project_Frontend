@@ -1,24 +1,6 @@
 import api from './api';
 
-const DEFAULT_ADMISSION_STEPS = [
-  {
-    step: '01',
-    title: 'Explore programs & requirements',
-    detail: 'Review available majors and confirm the BacII subject requirements for your chosen program.',
-  },
-  {
-    step: '02',
-    title: 'Prepare your documents',
-    detail: 'Gather your high school diploma (BacII), transcript, national ID, and passport photos.',
-  },
-  {
-    step: '03',
-    title: 'Submit application & entrance exam',
-    detail: 'Confirm the official application deadline and entrance examination schedule with the university.',
-  },
-];
-
-function capitalize(str, fallback = 'Public') {
+function capitalize(str, fallback = '') {
   if (!str) return fallback;
   return str.charAt(0).toUpperCase() + str.slice(1).toLowerCase();
 }
@@ -26,56 +8,63 @@ function capitalize(str, fallback = 'Public') {
 export function normalizeUniversity(uni) {
   if (!uni) return null;
 
-  const type = capitalize(uni.type, 'Public');
-  const location = uni.location || (uni.province ? `${uni.province}, Cambodia` : 'Phnom Penh, Cambodia');
+  const type = capitalize(uni.type);
+  const location = uni.location || (uni.province ? `${uni.province}, Cambodia` : '');
   const rawMajors = Array.isArray(uni.majors) ? uni.majors : [];
 
+  const requirements = Array.isArray(uni.admissionRequirements)
+    ? uni.admissionRequirements.filter((item) => typeof item === 'string').join('\n')
+    : typeof uni.admissionRequirements === 'string' ? uni.admissionRequirements : '';
   const programs = Array.isArray(uni.programs)
     ? uni.programs
     : rawMajors.map((m, idx) => {
         const name = typeof m === 'string' ? m : m.name;
-        const degree = typeof m === 'string' ? 'Bachelor Degree' : `${m.degreeLevel || 'Bachelor'} Degree`;
+        const degree = m.degreeLevel || '';
         return {
           id: typeof m === 'object' && m.id ? m.id : `${uni.id}-prog-${idx}`,
           name,
           degree,
-          duration: '4 Years',
-          faculty: uni.departments ? uni.departments.split(',')[0].trim() : 'Academic Faculty',
-          credits: 120,
-          description: `Explore the ${name} curriculum at ${uni.shortName || uni.name}.`,
+          duration: m.duration || null,
+          faculty: m.faculty || null,
+          credits: m.credits || null,
+          description: typeof m === 'object' ? m.description || '' : '',
         };
       });
 
   return {
     ...uni,
+    hasCampusImage: Boolean(uni.image || uni.imageUrl),
     type,
     location,
     address: uni.address || location,
-    ranking: uni.ranking || (uni.isFeatured ? 'Featured' : type),
-    established: uni.established || 'Cambodia',
-    image: uni.image || uni.imageUrl || '/assets/rupp-campus.png',
-    website: uni.website || uni.sourceUrl || '#',
+    ranking: uni.ranking || (uni.isFeatured ? 'Featured' : null),
+    established: uni.established || null,
+    image: uni.image || uni.imageUrl || null,
+    website: uni.website || null,
     overviewText: uni.overviewText || uni.description || '',
     programs,
     admissionSteps: Array.isArray(uni.admissionSteps)
       ? uni.admissionSteps
-      : uni.admissionRequirements
+      : requirements
         ? [
             {
               step: '01',
               title: 'Admission Requirements',
-              detail: uni.admissionRequirements,
+              detail: requirements,
             },
-            ...DEFAULT_ADMISSION_STEPS.slice(1),
           ]
-        : DEFAULT_ADMISSION_STEPS,
+        : [],
     scholarshipsAvailable: Array.isArray(uni.scholarshipsAvailable)
       ? uni.scholarshipsAvailable
-      : ['MoEYS Merit Scholarship', 'University Tuition Waiver'],
+      : [],
   };
 }
 
 export const universityService = {
+  async create(body) {
+    const res = await apiRequest('/universities', { method: 'POST', body, auth: true });
+    return normalizeUniversity(res.data);
+  },
   async getAll(params) {
     const { data: res } = await api.get('/universities', { params });
     return {
@@ -83,9 +72,41 @@ export const universityService = {
       data: (res?.data || []).map(normalizeUniversity),
     };
   },
+  async getDirectory() {
+    const limit = 100;
+    const first = await this.getAll({ page: 1, limit });
+    const totalPages = first.pagination?.totalPages ?? 1;
+    const remaining = await Promise.all(
+      Array.from({ length: Math.max(0, totalPages - 1) }, (_, index) =>
+        this.getAll({ page: index + 2, limit })
+      )
+    );
+    return [...first.data, ...remaining.flatMap((response) => response.data)];
+  },
   async getFilters() {
     const { data } = await api.get('/universities/filters');
     return data;
+  },
+  async getEditable(id) {
+    const res = await apiRequest(`/universities/${id}`);
+    return res.data;
+  },
+  async update(id, body) {
+    const res = await apiRequest(`/universities/${id}`, { method: 'PATCH', body, auth: true });
+    return normalizeUniversity(res.data);
+  },
+  async remove(id) {
+    const path = `/universities/${id}/guarded-delete`;
+    const unavailable = 'University deletion is unavailable. The server could not verify support for safe deletion.';
+    let capability;
+    try {
+      capability = await apiRequest(path, { auth: true });
+    } catch (error) {
+      if ([401, 403, 503].includes(error.status)) throw error;
+      throw new Error(unavailable);
+    }
+    if (capability?.guardedUniversityDeletion !== 1) throw new Error(unavailable);
+    return apiRequest(path, { method: 'DELETE', auth: true });
   },
   async getById(id) {
     const { data: res } = await api.get(`/universities/${id}`);

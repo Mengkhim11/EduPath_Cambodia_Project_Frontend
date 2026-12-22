@@ -15,15 +15,6 @@ export function HeroDiscovery({
     navigateTo('universities');
   };
 
-  const popularTags = [
-    { label: "IT & Computer Science", filter: "IT & Computer Science", page: "majors" },
-    { label: "Business", filter: "Business", page: "majors" },
-    { label: "Engineering", filter: "Engineering", page: "majors" },
-    { label: "Medicine", filter: "Medicine", page: "majors" },
-    { label: "Scholarships", filter: "all", page: "scholarships" },
-    { label: "Phnom Penh", filter: "Phnom Penh", page: "universities" }
-  ];
-
   return (
     <section className="relative bg-[#eaf7ff] overflow-hidden border-b border-[#e2ebf3]">
       {/* Background Skyline Image with smooth gradient overlay */}
@@ -38,7 +29,7 @@ export function HeroDiscovery({
 
       <div className="max-w-[1440px] mx-auto px-6 sm:px-12 lg:px-16 py-12 lg:py-16 relative z-10 flex flex-col gap-8">
         
-        {/* Top Content Row: Hero Copy + At a Glance Stats Card */}
+        {/* Top Content Row: Hero Copy */}
         <div className="flex flex-col lg:flex-row items-start justify-between gap-10">
           
           {/* Hero Copy */}
@@ -57,57 +48,6 @@ export function HeroDiscovery({
             </p>
           </div>
 
-          {/* At a glance stats card */}
-          <div className="bg-white/95 backdrop-blur-md rounded-16 p-5 shadow-card border border-[#e2ebf3] w-full sm:w-[320px] shrink-0">
-            <h3 className="text-[14px] font-semibold text-[#637b97] uppercase tracking-wider mb-3">
-              National Education Portal
-            </h3>
-            <div className="grid grid-cols-2 gap-3">
-              <div 
-                onClick={() => navigateTo('universities')} 
-                className="bg-[#f8fbfe] hover:bg-[#eaf7ff] cursor-pointer rounded-12 p-3.5 flex flex-col items-center text-center transition-all group"
-              >
-                <div className="size-8 rounded-full bg-blue-100/60 flex items-center justify-center mb-1 group-hover:scale-110 transition-transform">
-                  <img src="/assets/icon-cap.svg" alt="Cap" className="size-5" />
-                </div>
-                <span className="text-[26px] font-bold text-[#071b38] leading-none">14+</span>
-                <span className="text-[12px] font-medium text-[#637b97] mt-1">Universities</span>
-              </div>
-
-              <div 
-                onClick={() => navigateTo('majors')} 
-                className="bg-[#f8fbfe] hover:bg-[#eaf7ff] cursor-pointer rounded-12 p-3.5 flex flex-col items-center text-center transition-all group"
-              >
-                <div className="size-8 rounded-full bg-teal-100/60 flex items-center justify-center mb-1 group-hover:scale-110 transition-transform">
-                  <img src="/assets/icon-book.svg" alt="Book" className="size-5" />
-                </div>
-                <span className="text-[26px] font-bold text-[#071b38] leading-none">150+</span>
-                <span className="text-[12px] font-medium text-[#637b97] mt-1">Majors</span>
-              </div>
-
-              <div 
-                onClick={() => navigateTo('scholarships')} 
-                className="bg-[#f8fbfe] hover:bg-[#eaf7ff] cursor-pointer rounded-12 p-3.5 flex flex-col items-center text-center transition-all group"
-              >
-                <div className="size-8 rounded-full bg-amber-100/60 flex items-center justify-center mb-1 group-hover:scale-110 transition-transform">
-                  <img src="/assets/icon-cap.svg" alt="Cap" className="size-5" />
-                </div>
-                <span className="text-[26px] font-bold text-[#071b38] leading-none">50+</span>
-                <span className="text-[12px] font-medium text-[#637b97] mt-1">Scholarships</span>
-              </div>
-
-              <div 
-                onClick={() => navigateTo('events')} 
-                className="bg-[#f8fbfe] hover:bg-[#eaf7ff] cursor-pointer rounded-12 p-3.5 flex flex-col items-center text-center transition-all group"
-              >
-                <div className="size-8 rounded-full bg-indigo-100/60 flex items-center justify-center mb-1 group-hover:scale-110 transition-transform">
-                  <img src="/assets/icon-calendar.svg" alt="Calendar" className="size-5" />
-                </div>
-                <span className="text-[26px] font-bold text-[#071b38] leading-none">30+</span>
-                <span className="text-[12px] font-medium text-[#637b97] mt-1">Events</span>
-              </div>
-            </div>
-          </div>
         </div>
 
         {/* Hero Search Panel */}
@@ -153,30 +93,6 @@ export function HeroDiscovery({
             className="w-full md:w-auto px-7 py-3 text-[15px]"
           />
         </form>
-
-        {/* Popular Tags Row */}
-        <div className="flex flex-wrap items-center gap-2.5 pt-1">
-          <span className="text-[14px] font-semibold text-[#071b38] mr-1">Popular:</span>
-          {popularTags.map((tag) => (
-            <button
-              key={tag.label}
-              onClick={() => {
-                if (tag.page === 'majors') {
-                  setSearchQuery(tag.filter);
-                  navigateTo('majors');
-                } else if (tag.page === 'universities') {
-                  setSelectedLocation(tag.filter);
-                  navigateTo('universities');
-                } else {
-                  navigateTo(tag.page);
-                }
-              }}
-              className="bg-white hover:bg-[#006cf9] hover:text-white text-[#071b38] border border-[#e2ebf3] px-3.5 py-1.5 rounded-20 text-[13px] font-medium transition-all shadow-sm cursor-pointer"
-            >
-              {tag.label}
-            </button>
-          ))}
-        </div>
 
       </div>
     </section>

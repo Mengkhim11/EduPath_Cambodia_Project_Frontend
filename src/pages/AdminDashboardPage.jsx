@@ -1,142 +1,55 @@
 import React, { useEffect, useState } from 'react';
+import { Award, Building2, CalendarDays, GraduationCap, LayoutDashboard } from 'lucide-react';
+import { emptyUniversityForm, universityToForm, UniversityFormFields } from './UniversityFormFields';
+import { AdminOverview } from './AdminOverview';
 import { useApp } from '../context/AppContext';
 import { Button } from '../components/Button';
 import { BadgeInfo, BadgeTeal, BadgeAmber } from '../components/Badge';
-import {
-  adminSubmissions,
-  eventsData,
-  majorsData,
-  scholarshipsData,
-  universitiesData,
-} from '../data/mockData';
 import { universityService } from '../services/universityService';
 
-const STORAGE_KEYS = {
-  universities: 'edupath_admin_universities',
-  scholarships: 'edupath_admin_scholarships',
-  events: 'edupath_admin_events',
-  majors: 'edupath_admin_majors',
-};
-
-function loadSavedList(key, fallback) {
-  try {
-    const raw = localStorage.getItem(key);
-    if (raw) {
-      const parsed = JSON.parse(raw);
-      if (Array.isArray(parsed) && parsed.length > 0) return parsed;
-    }
-  } catch {
-    // Ignore storage errors
-  }
-  return fallback;
-}
-
-const EMPTY_FORMS = {
-  universities: {
-    name: '',
-    shortName: '',
-    location: 'Phnom Penh, Cambodia',
-    type: 'Public',
-    specialty: '',
-    website: '',
-    image: '/assets/rupp-campus.png',
-    description: '',
-  },
-  scholarships: {
-    title: '',
-    provider: '',
-    country: 'Cambodia',
-    fundingType: 'Full Funding',
-    coverage: '100% Tuition + Stipend',
-    deadline: '',
-    description: '',
-  },
-  events: {
-    title: '',
-    organizer: '',
-    date: '',
-    time: '',
-    location: 'Phnom Penh',
-    category: 'Workshop',
-    description: '',
-  },
-  majors: {
-    name: '',
-    degree: 'Bachelor of Science',
-    category: 'Technology & Engineering',
-    duration: '4 Years',
-    description: '',
-  },
-};
+import { catalogService, catalogTypes } from '../services/catalogService';
+import { AdminCatalogForm, catalogFormValues, catalogPayload } from './AdminCatalogForm';
 
 export function AdminDashboardPage() {
-  const { currentUser, navigateTo, showToast } = useApp();
+  const { currentUser, navigateTo, showToast, logout } = useApp();
   const isAdmin = String(currentUser?.role || '').toLowerCase() === 'admin';
 
-  const [activeSection, setActiveSection] = useState('universities');
-  const [universities, setUniversities] = useState(() =>
-    loadSavedList(STORAGE_KEYS.universities, universitiesData)
-  );
-  const [scholarships, setScholarships] = useState(() =>
-    loadSavedList(STORAGE_KEYS.scholarships, scholarshipsData)
-  );
-  const [events, setEvents] = useState(() =>
-    loadSavedList(STORAGE_KEYS.events, eventsData)
-  );
-  const [majors, setMajors] = useState(() =>
-    loadSavedList(STORAGE_KEYS.majors, majorsData)
-  );
-  const [submissions, setSubmissions] = useState(adminSubmissions);
-  const [filterStatus, setFilterStatus] = useState('All');
-  const [reviewModalItem, setReviewModalItem] = useState(null);
+  const [activeSection, setActiveSection] = useState('overview');
+  const [universities, setUniversities] = useState([]);
+  const [scholarships, setScholarships] = useState([]);
+  const [events, setEvents] = useState([]);
+  const [majors, setMajors] = useState([]);
+  const [catalogError, setCatalogError] = useState('');
+  const [catalogLoading, setCatalogLoading] = useState(true);
+  const [reload, setReload] = useState(0);
+  const [editingItem, setEditingItem] = useState(null);
+  const [deleting, setDeleting] = useState(false);
+  const [universityDeleteError, setUniversityDeleteError] = useState('');
 
   const [addModalType, setAddModalType] = useState(null);
   const [formState, setFormState] = useState({});
+  const [savingUniversity, setSavingUniversity] = useState(false);
+  const [formError, setFormError] = useState('');
+  const [editingUniversity, setEditingUniversity] = useState(null);
+  const [loadingUniversityId, setLoadingUniversityId] = useState(null);
 
   useEffect(() => {
     if (!isAdmin) return;
     let active = true;
-    universityService
-      .getAll({ limit: 50 })
-      .then((res) => {
-        if (!active) return;
-        if (Array.isArray(res?.data) && res.data.length > 0) {
-          setUniversities((prev) => {
-            const existingIds = new Set(res.data.map((u) => String(u.id)));
-            const customAdded = prev.filter((u) => String(u.id).startsWith('custom-') && !existingIds.has(String(u.id)));
-            return [...customAdded, ...res.data];
-          });
-        }
-      })
-      .catch(() => {});
-    return () => {
-      active = false;
-    };
-  }, [isAdmin]);
-
-  useEffect(() => {
-    try {
-      localStorage.setItem(STORAGE_KEYS.universities, JSON.stringify(universities));
-    } catch {}
-  }, [universities]);
-
-  useEffect(() => {
-    try {
-      localStorage.setItem(STORAGE_KEYS.scholarships, JSON.stringify(scholarships));
-    } catch {}
-  }, [scholarships]);
-
-  useEffect(() => {
-    try {
-      localStorage.setItem(STORAGE_KEYS.events, JSON.stringify(events));
-    } catch {}
-  }, [events]);
-
-  useEffect(() => {
-    try {
-      localStorage.setItem(STORAGE_KEYS.majors, JSON.stringify(majors));
-    } catch {}
-  }, [majors]);
+    const setters = { universities: setUniversities, scholarships: setScholarships, events: setEvents, majors: setMajors };
+    Promise.allSettled(catalogTypes.map(type => catalogService.list(type))).then(results => {
+      if (!active) return;
+      const failures = [];
+      results.forEach((result, index) => {
+        const type = catalogTypes[index];
+        if (result.status === 'fulfilled') setters[type](result.value);
+        else failures.push(type + ': ' + result.reason.message);
+      });
+      setCatalogError(failures.join(' · '));
+      setCatalogLoading(false);
+    });
+    return () => { active = false; };
+  }, [isAdmin, reload]);
 
   if (!isAdmin) {
     return (
@@ -152,222 +65,226 @@ export function AdminDashboardPage() {
   }
 
   const openAddModal = (type) => {
-    setFormState({ ...EMPTY_FORMS[type] });
+    setFormError('');
+    setEditingUniversity(null);
+    setEditingItem(null);
+    setFormState(type === 'universities' ? { ...emptyUniversityForm } : catalogFormValues(type));
     setAddModalType(type);
+  };
+
+  const openEditUniversity = async (id) => {
+    setLoadingUniversityId(id);
+    try {
+      const university = await universityService.getEditable(id);
+      const initialValues = universityToForm(university);
+      setEditingUniversity({ id, initialValues });
+      setFormState(initialValues);
+      setFormError('');
+      setAddModalType('universities');
+    } catch (error) {
+      showToast(error.message);
+    } finally {
+      setLoadingUniversityId(null);
+    }
+  };
+
+  const openEditItem = async (type, id) => {
+    setLoadingUniversityId(id);
+    try {
+      const item = await catalogService.detail(type, id);
+      setEditingItem({ id });
+      setEditingUniversity(null);
+      setFormState(catalogFormValues(type, item));
+      setFormError('');
+      setAddModalType(type);
+    } catch (error) {
+      showToast(error.message);
+    } finally {
+      setLoadingUniversityId(null);
+    }
   };
 
   const handleFieldChange = (field, value) => {
     setFormState((prev) => ({ ...prev, [field]: value }));
   };
 
-  const handleAddSubmit = (e) => {
+  const handleAddSubmit = async (e) => {
     e.preventDefault();
-    const id = `custom-${Date.now()}`;
 
     if (addModalType === 'universities') {
-      const newItem = {
-        id,
-        name: formState.name.trim(),
-        shortName: formState.shortName.trim() || formState.name.trim().slice(0, 6).toUpperCase(),
-        location: formState.location.trim(),
-        address: formState.location.trim(),
-        type: formState.type,
-        ranking: 'Verified',
-        specialty: formState.specialty.trim() || 'Higher Education',
-        description: formState.description.trim(),
-        overviewText: formState.description.trim(),
-        website: formState.website.trim() || 'https://edupath.edu.kh',
-        image: formState.image.trim() || '/assets/rupp-campus.png',
-        established: new Date().getFullYear(),
-        programs: [],
-        admissionSteps: [],
-        scholarshipsAvailable: [],
-      };
-      setUniversities((prev) => [newItem, ...prev]);
-      showToast(`Added university: ${newItem.name}`);
-    } else if (addModalType === 'scholarships') {
-      const newItem = {
-        id,
-        title: formState.title.trim(),
-        provider: formState.provider.trim(),
-        country: formState.country.trim(),
-        fundingType: formState.fundingType,
-        coverage: formState.coverage.trim(),
-        deadline: formState.deadline.trim() || 'Open',
-        description: formState.description.trim(),
-      };
-      setScholarships((prev) => [newItem, ...prev]);
-      showToast(`Added scholarship: ${newItem.title}`);
-    } else if (addModalType === 'events') {
-      const newItem = {
-        id,
-        title: formState.title.trim(),
-        organizer: formState.organizer.trim(),
-        date: formState.date.trim() || 'TBA',
-        time: formState.time.trim() || '09:00 AM',
-        location: formState.location.trim(),
-        category: formState.category,
-        description: formState.description.trim(),
-        image: '/assets/rupp-campus.png',
-      };
-      setEvents((prev) => [newItem, ...prev]);
-      showToast(`Added event: ${newItem.title}`);
-    } else if (addModalType === 'majors') {
-      const newItem = {
-        id,
-        name: formState.name.trim(),
-        degree: formState.degree.trim(),
-        category: formState.category.trim(),
-        duration: formState.duration.trim(),
-        description: formState.description.trim(),
-        universitiesOffering: [],
-      };
-      setMajors((prev) => [newItem, ...prev]);
-      showToast(`Added major: ${newItem.name}`);
+      if (savingUniversity) return;
+      setSavingUniversity(true);
+      setFormError('');
+      try {
+        const changes = editingUniversity
+          ? Object.fromEntries(Object.entries(formState).filter(([field, value]) =>
+              value !== editingUniversity.initialValues[field]))
+          : formState;
+        if (editingUniversity && Object.keys(changes).length === 0) {
+          setAddModalType(null);
+          return;
+        }
+        const university = editingUniversity
+          ? await universityService.update(editingUniversity.id, changes)
+          : await universityService.create(changes);
+        setUniversities((prev) => editingUniversity
+          ? prev.map((item) => item.id === university.id ? { ...item, ...university } : item)
+          : [university, ...prev.filter((item) => item.id !== university.id)]);
+        showToast(editingUniversity ? `Updated university: ${university.name}` : `Added university: ${university.name}`);
+      } catch (error) {
+        setFormError(error.message);
+        return;
+      } finally {
+        setSavingUniversity(false);
+      }
+    } else {
+      if (savingUniversity) return;
+      setSavingUniversity(true);
+      setFormError('');
+      try {
+        const type = addModalType;
+        const item = await catalogService.save(type, catalogPayload(type, formState), editingItem?.id);
+        const setter = { scholarships: setScholarships, events: setEvents, majors: setMajors }[type];
+        setter(previous => editingItem ? previous.map(row => row.id === item.id ? item : row) : [item, ...previous]);
+        showToast((editingItem ? 'Updated ' : 'Added ') + (item.name || item.title));
+      } catch (error) {
+        setFormError(error.message);
+        return;
+      } finally {
+        setSavingUniversity(false);
+      }
     }
 
     setAddModalType(null);
   };
 
-  const handleDeleteItem = (type, id) => {
-    if (type === 'universities') setUniversities((prev) => prev.filter((item) => item.id !== id));
-    if (type === 'scholarships') setScholarships((prev) => prev.filter((item) => item.id !== id));
-    if (type === 'events') setEvents((prev) => prev.filter((item) => item.id !== id));
-    if (type === 'majors') setMajors((prev) => prev.filter((item) => item.id !== id));
-    showToast('Item removed from dashboard.');
+  const handleDeleteItem = async (type, id) => {
+    if (deleting) return;
+    if (!window.confirm('Permanently delete this record?')) return;
+    setDeleting(true);
+    try {
+      await catalogService.remove(type, id);
+      const setter = { scholarships: setScholarships, events: setEvents, majors: setMajors }[type];
+      setter(previous => previous.filter(item => item.id !== id));
+      showToast('Record deleted.');
+    } catch (error) {
+      showToast(error.message);
+    } finally {
+      setDeleting(false);
+    }
   };
 
-  const handleApprove = (id) => {
-    setSubmissions((prev) =>
-      prev.map((item) => (item.id === id ? { ...item, status: 'Published' } : item))
-    );
-    setReviewModalItem(null);
-    showToast('Submission approved and published live!');
+  const handleDeleteUniversity = async ({ id, name }) => {
+    if (deleting) return;
+    if (!window.confirm(`Permanently delete “${name}”? This cannot be undone. Universities with linked records cannot be deleted.`)) return;
+    setUniversityDeleteError('');
+    setDeleting(true);
+    try {
+      await universityService.remove(id);
+      setUniversities(previous => previous.filter(item => item.id !== id));
+      setCatalogLoading(true);
+      setReload(value => value + 1);
+      showToast(`Deleted university: ${name}`);
+    } catch (error) {
+      setUniversityDeleteError(error.message || 'University deletion failed.');
+    } finally {
+      setDeleting(false);
+    }
   };
 
-  const handleReject = (id) => {
-    setSubmissions((prev) =>
-      prev.map((item) => (item.id === id ? { ...item, status: 'Rejected' } : item))
-    );
-    setReviewModalItem(null);
-    showToast('Submission marked as rejected.');
-  };
-
-  const filteredSubmissions = submissions.filter((item) => {
-    if (filterStatus === 'All') return true;
-    return item.status === filterStatus;
-  });
-
+  const contentTypes = [
+    { id: 'universities', label: 'University', nav: 'Universities', icon: Building2 },
+    { id: 'majors', label: 'Major', nav: 'Majors', icon: GraduationCap },
+    { id: 'scholarships', label: 'Scholarship', nav: 'Scholarships', icon: Award },
+    { id: 'events', label: 'Event', nav: 'Events', icon: CalendarDays },
+  ];
   const sections = [
-    { id: 'universities', label: 'Universities', count: universities.length },
-    { id: 'scholarships', label: 'Scholarships', count: scholarships.length },
-    { id: 'events', label: 'Events', count: events.length },
-    { id: 'majors', label: 'Majors', count: majors.length },
-    { id: 'submissions', label: 'Submissions', count: submissions.length },
+    { id: 'overview', nav: 'Overview', icon: LayoutDashboard },
+    ...contentTypes,
+  ];
+  const currentType = contentTypes.find(({ id }) => id === activeSection);
+  const firstName = currentUser?.name?.trim().split(/\s+/)[0];
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+  const endOfMonth = new Date(today.getFullYear(), today.getMonth() + 1, 1);
+  const closingSoon = scholarships.filter(({ deadline, date }) => {
+    const value = (deadline || date || '').replace(/^Closes\s+/i, '').trim();
+    const localDate = /^\d{4}-\d{2}-\d{2}$/.test(value) ? value + 'T00:00:00' : value;
+    const closes = new Date(localDate);
+    return closes >= today && closes < endOfMonth;
+  }).length;
+  const metrics = [
+    { label: 'Universities', count: universities.length },
+    { label: 'Programs', count: majors.length },
+    { label: 'Scholarships', count: scholarships.length },
+    { label: 'Upcoming events', count: events.filter(({ date }) => {
+      const eventDate = /^\d{4}-\d{2}-\d{2}$/.test(date) ? date + 'T00:00:00' : date;
+      return new Date(eventDate).getTime() >= today.getTime();
+    }).length },
   ];
 
   return (
-    <div className="flex flex-col w-full min-h-[85vh]">
-      {/* Admin Top Header */}
-      <section className="bg-[#071b38] text-white py-10 px-6 sm:px-12 lg:px-16 border-b border-[#1b4369]">
-        <div className="max-w-[1440px] mx-auto flex flex-col md:flex-row md:items-center justify-between gap-4">
+    <div className="mx-auto flex min-h-screen w-full max-w-[1440px] flex-col bg-white md:flex-row">
+      <aside className="shrink-0 border-b border-[#e2ebf3] bg-white px-5 py-6 md:w-56 md:border-b-0 md:py-8">
+        <div className="text-2xl font-bold tracking-tight text-[#006cf9]">EduPath</div>
+        <p className="mb-4 mt-5 text-[11px] font-semibold uppercase tracking-wide text-[#637b97]">Content workspace</p>
+        <nav aria-label="Admin sections" className="grid grid-cols-2 gap-2 sm:grid-cols-3 md:grid-cols-1 md:gap-3">
+          {sections.map(({ id, nav, icon: Icon }) => (
+            <button key={id} type="button" onClick={() => setActiveSection(id)}
+              aria-current={activeSection === id ? 'page' : undefined}
+              className={`flex min-h-10 items-center gap-2 rounded-lg px-3 text-left text-sm transition-colors ${
+                activeSection === id ? 'bg-[#e8f6fe] font-semibold text-[#006cf9]' : 'text-[#45617e] hover:bg-slate-50'
+              }`}>
+              <Icon size={16} aria-hidden="true" />
+              {nav}
+            </button>
+          ))}
+        </nav>
+        <Button label="View student site" style="Secondary" className="mt-6 w-full"
+          onClick={() => navigateTo('home')} />
+        <button type="button" onClick={logout} className="mt-4 text-xs text-[#45617e] hover:underline">Sign out</button>
+      </aside>
+
+      <div className="flex min-w-0 flex-1 flex-col gap-6 px-5 py-6 sm:px-8 md:py-9 lg:px-10">
+        <header className="flex flex-wrap items-start justify-between gap-4">
           <div>
-            <span className="text-[12px] font-bold tracking-wider uppercase text-[#00a9b6]">
-              PORTAL ADMINISTRATION
-            </span>
-            <h1 className="text-[30px] sm:text-[38px] font-bold">
-              Admin Dashboard
+            <h1 className="text-3xl font-bold tracking-tight sm:text-4xl lg:text-5xl">
+              {activeSection === 'overview' ? (firstName ? `Welcome back, ${firstName}.` : 'Welcome back.') : currentType?.nav}
             </h1>
-            <p className="text-white/80 text-[14px]">
-              Add and manage universities, scholarships, events, majors, and institutional submissions.
-            </p>
+            {activeSection === 'overview' && (
+              <p className="mt-2 text-sm text-[#637b97]">Here’s what’s happening across EduPath.</p>
+            )}
           </div>
-
-          {activeSection !== 'submissions' && (
-            <Button
-              label={`+ Add ${
-                activeSection === 'universities'
-                  ? 'University'
-                  : activeSection === 'scholarships'
-                    ? 'Scholarship'
-                    : activeSection === 'events'
-                      ? 'Event'
-                      : 'Major'
-              }`}
-              style="Primary"
-              className="bg-[#006cf9] hover:bg-[#005ad4] py-2.5 px-5 text-[14px] shrink-0"
-              onClick={() => openAddModal(activeSection)}
-            />
+          {activeSection === 'overview' ? (
+            <details className="relative z-10">
+              <summary className="cursor-pointer list-none rounded-xl bg-[#006cf9] px-7 py-3 text-center text-sm font-semibold text-white hover:bg-[#005ad4] [&::-webkit-details-marker]:hidden">
+                Add new content
+              </summary>
+              <div className="absolute right-0 mt-2 w-48 rounded-xl border border-[#e2ebf3] bg-white p-2 shadow-lg">
+                {contentTypes.map(({ id, label }) => (
+                  <button key={id} type="button" className="block w-full rounded-lg px-3 py-2 text-left text-sm hover:bg-sky-50"
+                    onClick={(event) => {
+                      event.currentTarget.closest('details').open = false;
+                      setActiveSection(id);
+                      openAddModal(id);
+                    }}>
+                    Add {label.toLowerCase()}
+                  </button>
+                ))}
+              </div>
+            </details>
+          ) : currentType && (
+            <Button label={`Add ${currentType.label.toLowerCase()}`} onClick={() => openAddModal(currentType.id)} />
           )}
-        </div>
-      </section>
+        </header>
+        {catalogLoading && <p role="status" className="text-sm text-slate-600">Loading database records…</p>}
+        {catalogError && <p role="alert" className="text-sm text-red-700">{catalogError} <button type="button" className="underline" onClick={() => { setCatalogLoading(true); setReload(value => value + 1); }}>Try again</button></p>}
 
-      {/* Main Container */}
-      <div className="max-w-[1440px] mx-auto px-6 sm:px-12 lg:px-16 py-10 flex flex-col gap-8 w-full flex-1">
-        {/* Metrics Row */}
-        <div className="grid grid-cols-2 md:grid-cols-5 gap-4">
-          <div className="bg-white rounded-16 p-5 border border-[#e2ebf3] shadow-card">
-            <span className="text-[12px] font-bold text-[#637b97] uppercase">Universities</span>
-            <h3 className="text-[30px] font-bold text-[#071b38] mt-1">{universities.length}</h3>
-            <span className="text-[12px] text-emerald-600 font-semibold">Directory catalog</span>
-          </div>
+        {activeSection === 'overview' && (
+          <AdminOverview metrics={metrics} closingSoon={closingSoon} onScholarships={() => setActiveSection('scholarships')} />
+        )}
 
-          <div className="bg-white rounded-16 p-5 border border-[#e2ebf3] shadow-card">
-            <span className="text-[12px] font-bold text-[#637b97] uppercase">Scholarships</span>
-            <h3 className="text-[30px] font-bold text-[#071b38] mt-1">{scholarships.length}</h3>
-            <span className="text-[12px] text-amber-600 font-semibold">Active grants</span>
-          </div>
 
-          <div className="bg-white rounded-16 p-5 border border-[#e2ebf3] shadow-card">
-            <span className="text-[12px] font-bold text-[#637b97] uppercase">Events</span>
-            <h3 className="text-[30px] font-bold text-[#071b38] mt-1">{events.length}</h3>
-            <span className="text-[12px] text-blue-600 font-semibold">Workshops &amp; fairs</span>
-          </div>
-
-          <div className="bg-white rounded-16 p-5 border border-[#e2ebf3] shadow-card">
-            <span className="text-[12px] font-bold text-[#637b97] uppercase">Majors</span>
-            <h3 className="text-[30px] font-bold text-[#071b38] mt-1">{majors.length}</h3>
-            <span className="text-[12px] text-[#00a3b3] font-semibold">Degree programs</span>
-          </div>
-
-          <div className="bg-white rounded-16 p-5 border border-[#e2ebf3] shadow-card col-span-2 md:col-span-1">
-            <span className="text-[12px] font-bold text-[#637b97] uppercase">Pending Reviews</span>
-            <h3 className="text-[30px] font-bold text-[#071b38] mt-1">
-              {submissions.filter((s) => s.status === 'Pending Review').length}
-            </h3>
-            <span className="text-[12px] text-purple-600 font-semibold">Requires action</span>
-          </div>
-        </div>
-
-        {/* Section Tabs */}
-        <div className="flex flex-wrap items-center justify-between gap-4 border-b border-[#e2ebf3] pb-3">
-          <div className="flex flex-wrap gap-2">
-            {sections.map((sec) => (
-              <button
-                key={sec.id}
-                onClick={() => setActiveSection(sec.id)}
-                className={`px-4 py-2 rounded-12 text-[14px] font-semibold transition-colors cursor-pointer flex items-center gap-2 ${
-                  activeSection === sec.id
-                    ? 'bg-[#006cf9] text-white shadow-sm'
-                    : 'bg-white border border-[#e2ebf3] text-[#637b97] hover:text-[#071b38]'
-                }`}
-              >
-                <span>{sec.label}</span>
-                <span
-                  className={`px-2 py-0.5 rounded-full text-[11px] font-bold ${
-                    activeSection === sec.id
-                      ? 'bg-white/20 text-white'
-                      : 'bg-slate-100 text-[#071b38]'
-                  }`}
-                >
-                  {sec.count}
-                </span>
-              </button>
-            ))}
-          </div>
-        </div>
-
-        {/* Universities Section */}
         {activeSection === 'universities' && (
           <div className="bg-white rounded-20 border border-[#e2ebf3] shadow-card overflow-hidden">
             <div className="p-6 border-b border-[#e2ebf3] flex flex-wrap items-center justify-between gap-4">
@@ -385,6 +302,7 @@ export function AdminDashboardPage() {
               />
             </div>
 
+            {universityDeleteError && <p role="alert" className="px-6 py-3 text-sm text-red-700">{universityDeleteError}</p>}
             <div className="overflow-x-auto">
               <table className="w-full text-left border-collapse">
                 <thead>
@@ -411,12 +329,24 @@ export function AdminDashboardPage() {
                         {uni.website}
                       </td>
                       <td className="py-4 px-6 text-right">
-                        <Button
-                          label="Delete"
-                          style="Secondary"
-                          className="py-1.5 px-3 text-[12px] text-red-600"
-                          onClick={() => handleDeleteItem('universities', uni.id)}
-                        />
+                        <div className="flex justify-end gap-3 whitespace-nowrap">
+                          {uni.slug && <>
+                            <button type="button" onClick={() => navigateTo('university-detail', uni.id)}
+                              className="font-semibold text-[#006cf9] hover:underline">
+                              View details
+                            </button>
+                            <button type="button" onClick={() => openEditUniversity(uni.id)}
+                              disabled={deleting || loadingUniversityId !== null} aria-label={`Edit ${uni.name}`}
+                              className="font-semibold text-[#006cf9] hover:underline disabled:opacity-50">
+                              {loadingUniversityId === uni.id ? 'Loading…' : 'Edit'}
+                            </button>
+                          </>}
+                          <button type="button" onClick={() => handleDeleteUniversity(uni)}
+                            disabled={deleting || catalogLoading || loadingUniversityId !== null} aria-label={`Delete ${uni.name}`}
+                            className="font-semibold text-red-700 hover:underline disabled:opacity-50">
+                            Delete
+                          </button>
+                        </div>
                       </td>
                     </tr>
                   ))}
@@ -465,8 +395,10 @@ export function AdminDashboardPage() {
                       </td>
                       <td className="py-4 px-6 text-slate-600 text-[13px]">{sch.deadline}</td>
                       <td className="py-4 px-6 text-right">
+                        <button type="button" className="mr-3 text-xs font-semibold text-[#006cf9]" disabled={loadingUniversityId !== null}
+                          onClick={() => openEditItem('scholarships', sch.id)}>Edit</button>
                         <Button
-                          label="Delete"
+                          label="Delete" disabled={deleting}
                           style="Secondary"
                           className="py-1.5 px-3 text-[12px] text-red-600"
                           onClick={() => handleDeleteItem('scholarships', sch.id)}
@@ -515,14 +447,16 @@ export function AdminDashboardPage() {
                       <td className="py-4 px-6 font-semibold text-[#071b38]">{ev.title}</td>
                       <td className="py-4 px-6 text-slate-700">{ev.organizer}</td>
                       <td className="py-4 px-6 text-slate-600 text-[13px]">
-                        {ev.date} · {ev.location}
+                        {[ev.day, ev.month, ev.time, ev.location].filter(Boolean).join(" ")}
                       </td>
                       <td className="py-4 px-6">
                         <BadgeTeal label={ev.category || 'Event'} />
                       </td>
                       <td className="py-4 px-6 text-right">
+                        <button type="button" className="mr-3 text-xs font-semibold text-[#006cf9]" disabled={loadingUniversityId !== null}
+                          onClick={() => openEditItem('events', ev.id)}>Edit</button>
                         <Button
-                          label="Delete"
+                          label="Delete" disabled={deleting}
                           style="Secondary"
                           className="py-1.5 px-3 text-[12px] text-red-600"
                           onClick={() => handleDeleteItem('events', ev.id)}
@@ -573,10 +507,12 @@ export function AdminDashboardPage() {
                       <td className="py-4 px-6">
                         <BadgeInfo label={maj.category || 'Academic'} />
                       </td>
-                      <td className="py-4 px-6 text-slate-600 text-[13px]">{maj.duration || '4 Years'}</td>
+                      <td className="py-4 px-6 text-slate-600 text-[13px]">{maj.duration || '—'}</td>
                       <td className="py-4 px-6 text-right">
+                        <button type="button" className="mr-3 text-xs font-semibold text-[#006cf9]" disabled={loadingUniversityId !== null}
+                          onClick={() => openEditItem('majors', maj.id)}>Edit</button>
                         <Button
-                          label="Delete"
+                          label="Delete" disabled={deleting}
                           style="Secondary"
                           className="py-1.5 px-3 text-[12px] text-red-600"
                           onClick={() => handleDeleteItem('majors', maj.id)}
@@ -590,84 +526,6 @@ export function AdminDashboardPage() {
           </div>
         )}
 
-        {/* Submissions Section */}
-        {activeSection === 'submissions' && (
-          <div className="bg-white rounded-20 border border-[#e2ebf3] shadow-card overflow-hidden flex flex-col">
-            <div className="p-6 border-b border-[#e2ebf3] flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-              <div>
-                <h2 className="text-[20px] font-bold text-[#071b38]">Institutional Submissions</h2>
-                <p className="text-[13px] text-[#637b97]">
-                  Review programs, scholarship notices, and campus open houses.
-                </p>
-              </div>
-
-              <div className="flex gap-2 text-[13px]">
-                {['All', 'Pending Review', 'Published'].map((status) => (
-                  <button
-                    key={status}
-                    onClick={() => setFilterStatus(status)}
-                    className={`px-3 py-1.5 rounded-8 font-semibold transition-colors cursor-pointer ${
-                      filterStatus === status
-                        ? 'bg-[#006cf9] text-white'
-                        : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
-                    }`}
-                  >
-                    {status}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            <div className="overflow-x-auto">
-              <table className="w-full text-left border-collapse">
-                <thead>
-                  <tr className="bg-[#f8fbfe] border-b border-[#e2ebf3] text-[12px] font-bold text-[#637b97] uppercase tracking-wider">
-                    <th className="py-3.5 px-6">Title &amp; Category</th>
-                    <th className="py-3.5 px-6">Institution</th>
-                    <th className="py-3.5 px-6">Submitted By</th>
-                    <th className="py-3.5 px-6">Date</th>
-                    <th className="py-3.5 px-6">Status</th>
-                    <th className="py-3.5 px-6 text-right">Action</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100 text-[14px]">
-                  {filteredSubmissions.map((sub) => (
-                    <tr key={sub.id} className="hover:bg-slate-50 transition-colors">
-                      <td className="py-4 px-6">
-                        <strong className="text-[#071b38] block">{sub.title}</strong>
-                        <span className="text-[12px] text-[#00a3b3] font-medium">
-                          {sub.category}
-                        </span>
-                      </td>
-                      <td className="py-4 px-6 text-slate-700 font-medium">{sub.institution}</td>
-                      <td className="py-4 px-6 text-slate-600 text-[13px]">{sub.submittedBy}</td>
-                      <td className="py-4 px-6 text-slate-500 text-[13px]">{sub.submittedDate}</td>
-                      <td className="py-4 px-6">
-                        {sub.status === 'Published' ? (
-                          <BadgeTeal label="Published" />
-                        ) : sub.status === 'Rejected' ? (
-                          <span className="bg-red-100 text-red-600 px-2 py-0.5 rounded text-[12px] font-semibold">
-                            Rejected
-                          </span>
-                        ) : (
-                          <BadgeAmber label="Pending Review" />
-                        )}
-                      </td>
-                      <td className="py-4 px-6 text-right">
-                        <Button
-                          label="Review"
-                          style="Secondary"
-                          className="py-1.5 px-3 text-[13px] rounded-8"
-                          onClick={() => setReviewModalItem(sub)}
-                        />
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </div>
-        )}
       </div>
 
       {/* Add New Item Modal */}
@@ -676,7 +534,7 @@ export function AdminDashboardPage() {
           <div className="bg-white rounded-20 shadow-2xl border border-[#e2ebf3] max-w-[560px] w-full p-6 sm:p-8 flex flex-col gap-5 animate-scaleUp max-h-[90vh] overflow-y-auto">
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
               <h3 className="text-[20px] font-bold text-[#071b38]">
-                Add New{' '}
+                {addModalType === 'universities' && editingUniversity ? 'Edit ' : 'Add New '}
                 {addModalType === 'universities'
                   ? 'University'
                   : addModalType === 'scholarships'
@@ -686,6 +544,9 @@ export function AdminDashboardPage() {
                       : 'Major'}
               </h3>
               <button
+                type="button"
+                aria-label="Close add content form"
+                disabled={savingUniversity}
                 onClick={() => setAddModalType(null)}
                 className="text-slate-400 hover:text-slate-700 cursor-pointer"
               >
@@ -696,340 +557,27 @@ export function AdminDashboardPage() {
             <form onSubmit={handleAddSubmit} className="flex flex-col gap-4">
               {addModalType === 'universities' && (
                 <>
-                  <div>
-                    <label className="block text-[12px] font-bold text-[#637b97] uppercase mb-1">
-                      University Name *
-                    </label>
-                    <input
-                      type="text"
-                      required
-                      value={formState.name || ''}
-                      onChange={(e) => handleFieldChange('name', e.target.value)}
-                      placeholder="e.g. Royal University of Phnom Penh"
-                      className="w-full border border-[#e2ebf3] rounded-12 px-3.5 py-2.5 text-[14px]"
-                    />
-                  </div>
-                  <div className="grid grid-cols-2 gap-3">
-                    <div>
-                      <label className="block text-[12px] font-bold text-[#637b97] uppercase mb-1">
-                        Short Name
-                      </label>
-                      <input
-                        type="text"
-                        value={formState.shortName || ''}
-                        onChange={(e) => handleFieldChange('shortName', e.target.value)}
-                        placeholder="e.g. RUPP"
-                        className="w-full border border-[#e2ebf3] rounded-12 px-3.5 py-2.5 text-[14px]"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-[12px] font-bold text-[#637b97] uppercase mb-1">
-                        Type
-                      </label>
-                      <select
-                        value={formState.type || 'Public'}
-                        onChange={(e) => handleFieldChange('type', e.target.value)}
-                        className="w-full border border-[#e2ebf3] rounded-12 px-3.5 py-2.5 text-[14px] bg-white"
-                      >
-                        <option value="Public">Public</option>
-                        <option value="Private">Private</option>
-                      </select>
-                    </div>
-                  </div>
-                  <div className="grid grid-cols-2 gap-3">
-                    <div>
-                      <label className="block text-[12px] font-bold text-[#637b97] uppercase mb-1">
-                        Location *
-                      </label>
-                      <input
-                        type="text"
-                        required
-                        value={formState.location || ''}
-                        onChange={(e) => handleFieldChange('location', e.target.value)}
-                        placeholder="Phnom Penh, Cambodia"
-                        className="w-full border border-[#e2ebf3] rounded-12 px-3.5 py-2.5 text-[14px]"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-[12px] font-bold text-[#637b97] uppercase mb-1">
-                        Website
-                      </label>
-                      <input
-                        type="url"
-                        value={formState.website || ''}
-                        onChange={(e) => handleFieldChange('website', e.target.value)}
-                        placeholder="https://example.edu.kh"
-                        className="w-full border border-[#e2ebf3] rounded-12 px-3.5 py-2.5 text-[14px]"
-                      />
-                    </div>
-                  </div>
-                  <div>
-                    <label className="block text-[12px] font-bold text-[#637b97] uppercase mb-1">
-                      Description *
-                    </label>
-                    <textarea
-                      required
-                      rows={3}
-                      value={formState.description || ''}
-                      onChange={(e) => handleFieldChange('description', e.target.value)}
-                      placeholder="Brief overview of the university..."
-                      className="w-full border border-[#e2ebf3] rounded-12 px-3.5 py-2.5 text-[14px]"
-                    />
-                  </div>
+                  <p className="text-sm text-[#637b97]">Fields marked * are required. Leave unknown details blank.</p>
+                  <UniversityFormFields values={formState} onChange={handleFieldChange}
+                    disabled={savingUniversity} editing={Boolean(editingUniversity)} />
                 </>
               )}
 
-              {addModalType === 'scholarships' && (
-                <>
-                  <div>
-                    <label className="block text-[12px] font-bold text-[#637b97] uppercase mb-1">
-                      Scholarship Title *
-                    </label>
-                    <input
-                      type="text"
-                      required
-                      value={formState.title || ''}
-                      onChange={(e) => handleFieldChange('title', e.target.value)}
-                      placeholder="e.g. Cambodia STEM Excellence Grant"
-                      className="w-full border border-[#e2ebf3] rounded-12 px-3.5 py-2.5 text-[14px]"
-                    />
-                  </div>
-                  <div className="grid grid-cols-2 gap-3">
-                    <div>
-                      <label className="block text-[12px] font-bold text-[#637b97] uppercase mb-1">
-                        Provider *
-                      </label>
-                      <input
-                        type="text"
-                        required
-                        value={formState.provider || ''}
-                        onChange={(e) => handleFieldChange('provider', e.target.value)}
-                        placeholder="e.g. MoEYS"
-                        className="w-full border border-[#e2ebf3] rounded-12 px-3.5 py-2.5 text-[14px]"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-[12px] font-bold text-[#637b97] uppercase mb-1">
-                        Country *
-                      </label>
-                      <input
-                        type="text"
-                        required
-                        value={formState.country || ''}
-                        onChange={(e) => handleFieldChange('country', e.target.value)}
-                        placeholder="Cambodia / Japan"
-                        className="w-full border border-[#e2ebf3] rounded-12 px-3.5 py-2.5 text-[14px]"
-                      />
-                    </div>
-                  </div>
-                  <div className="grid grid-cols-2 gap-3">
-                    <div>
-                      <label className="block text-[12px] font-bold text-[#637b97] uppercase mb-1">
-                        Coverage
-                      </label>
-                      <input
-                        type="text"
-                        value={formState.coverage || ''}
-                        onChange={(e) => handleFieldChange('coverage', e.target.value)}
-                        placeholder="100% Tuition"
-                        className="w-full border border-[#e2ebf3] rounded-12 px-3.5 py-2.5 text-[14px]"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-[12px] font-bold text-[#637b97] uppercase mb-1">
-                        Deadline
-                      </label>
-                      <input
-                        type="text"
-                        value={formState.deadline || ''}
-                        onChange={(e) => handleFieldChange('deadline', e.target.value)}
-                        placeholder="Dec 31, 2026"
-                        className="w-full border border-[#e2ebf3] rounded-12 px-3.5 py-2.5 text-[14px]"
-                      />
-                    </div>
-                  </div>
-                  <div>
-                    <label className="block text-[12px] font-bold text-[#637b97] uppercase mb-1">
-                      Description *
-                    </label>
-                    <textarea
-                      required
-                      rows={3}
-                      value={formState.description || ''}
-                      onChange={(e) => handleFieldChange('description', e.target.value)}
-                      placeholder="Eligibility and scholarship details..."
-                      className="w-full border border-[#e2ebf3] rounded-12 px-3.5 py-2.5 text-[14px]"
-                    />
-                  </div>
-                </>
-              )}
-
-              {addModalType === 'events' && (
-                <>
-                  <div>
-                    <label className="block text-[12px] font-bold text-[#637b97] uppercase mb-1">
-                      Event Title *
-                    </label>
-                    <input
-                      type="text"
-                      required
-                      value={formState.title || ''}
-                      onChange={(e) => handleFieldChange('title', e.target.value)}
-                      placeholder="e.g. National University Fair 2026"
-                      className="w-full border border-[#e2ebf3] rounded-12 px-3.5 py-2.5 text-[14px]"
-                    />
-                  </div>
-                  <div className="grid grid-cols-2 gap-3">
-                    <div>
-                      <label className="block text-[12px] font-bold text-[#637b97] uppercase mb-1">
-                        Organizer *
-                      </label>
-                      <input
-                        type="text"
-                        required
-                        value={formState.organizer || ''}
-                        onChange={(e) => handleFieldChange('organizer', e.target.value)}
-                        placeholder="e.g. ITC"
-                        className="w-full border border-[#e2ebf3] rounded-12 px-3.5 py-2.5 text-[14px]"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-[12px] font-bold text-[#637b97] uppercase mb-1">
-                        Category
-                      </label>
-                      <select
-                        value={formState.category || 'Workshop'}
-                        onChange={(e) => handleFieldChange('category', e.target.value)}
-                        className="w-full border border-[#e2ebf3] rounded-12 px-3.5 py-2.5 text-[14px] bg-white"
-                      >
-                        <option value="Workshop">Workshop</option>
-                        <option value="Open House">Open House</option>
-                        <option value="Career Fair">Career Fair</option>
-                        <option value="Seminar">Seminar</option>
-                      </select>
-                    </div>
-                  </div>
-                  <div className="grid grid-cols-2 gap-3">
-                    <div>
-                      <label className="block text-[12px] font-bold text-[#637b97] uppercase mb-1">
-                        Date *
-                      </label>
-                      <input
-                        type="text"
-                        required
-                        value={formState.date || ''}
-                        onChange={(e) => handleFieldChange('date', e.target.value)}
-                        placeholder="Dec 15, 2026"
-                        className="w-full border border-[#e2ebf3] rounded-12 px-3.5 py-2.5 text-[14px]"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-[12px] font-bold text-[#637b97] uppercase mb-1">
-                        Location *
-                      </label>
-                      <input
-                        type="text"
-                        required
-                        value={formState.location || ''}
-                        onChange={(e) => handleFieldChange('location', e.target.value)}
-                        placeholder="Phnom Penh"
-                        className="w-full border border-[#e2ebf3] rounded-12 px-3.5 py-2.5 text-[14px]"
-                      />
-                    </div>
-                  </div>
-                  <div>
-                    <label className="block text-[12px] font-bold text-[#637b97] uppercase mb-1">
-                      Description *
-                    </label>
-                    <textarea
-                      required
-                      rows={3}
-                      value={formState.description || ''}
-                      onChange={(e) => handleFieldChange('description', e.target.value)}
-                      placeholder="Event agenda and details..."
-                      className="w-full border border-[#e2ebf3] rounded-12 px-3.5 py-2.5 text-[14px]"
-                    />
-                  </div>
-                </>
-              )}
-
-              {addModalType === 'majors' && (
-                <>
-                  <div>
-                    <label className="block text-[12px] font-bold text-[#637b97] uppercase mb-1">
-                      Major Name *
-                    </label>
-                    <input
-                      type="text"
-                      required
-                      value={formState.name || ''}
-                      onChange={(e) => handleFieldChange('name', e.target.value)}
-                      placeholder="e.g. Data Science & AI"
-                      className="w-full border border-[#e2ebf3] rounded-12 px-3.5 py-2.5 text-[14px]"
-                    />
-                  </div>
-                  <div className="grid grid-cols-2 gap-3">
-                    <div>
-                      <label className="block text-[12px] font-bold text-[#637b97] uppercase mb-1">
-                        Degree
-                      </label>
-                      <input
-                        type="text"
-                        value={formState.degree || ''}
-                        onChange={(e) => handleFieldChange('degree', e.target.value)}
-                        placeholder="Bachelor of Science"
-                        className="w-full border border-[#e2ebf3] rounded-12 px-3.5 py-2.5 text-[14px]"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-[12px] font-bold text-[#637b97] uppercase mb-1">
-                        Duration
-                      </label>
-                      <input
-                        type="text"
-                        value={formState.duration || ''}
-                        onChange={(e) => handleFieldChange('duration', e.target.value)}
-                        placeholder="4 Years"
-                        className="w-full border border-[#e2ebf3] rounded-12 px-3.5 py-2.5 text-[14px]"
-                      />
-                    </div>
-                  </div>
-                  <div>
-                    <label className="block text-[12px] font-bold text-[#637b97] uppercase mb-1">
-                      Category
-                    </label>
-                    <input
-                      type="text"
-                      value={formState.category || ''}
-                      onChange={(e) => handleFieldChange('category', e.target.value)}
-                      placeholder="Technology & Engineering"
-                      className="w-full border border-[#e2ebf3] rounded-12 px-3.5 py-2.5 text-[14px]"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-[12px] font-bold text-[#637b97] uppercase mb-1">
-                      Description *
-                    </label>
-                    <textarea
-                      required
-                      rows={3}
-                      value={formState.description || ''}
-                      onChange={(e) => handleFieldChange('description', e.target.value)}
-                      placeholder="Career paths and curriculum overview..."
-                      className="w-full border border-[#e2ebf3] rounded-12 px-3.5 py-2.5 text-[14px]"
-                    />
-                  </div>
-                </>
-              )}
+              {addModalType !== 'universities' && <AdminCatalogForm type={addModalType} values={formState}
+                universities={universities} onChange={handleFieldChange} disabled={savingUniversity} />}
+              {formError && <p role="alert" className="text-sm text-red-700">{formError}</p>}
 
               <div className="flex gap-3 pt-2">
                 <Button
-                  label="Save & Publish"
+                  label={savingUniversity ? "Saving…" : (editingUniversity || editingItem) ? "Save changes" : "Save & Publish"}
+                  disabled={savingUniversity}
+                  type="submit"
                   style="Primary"
                   className="flex-1 py-2.5 text-[14px]"
                 />
                 <Button
                   label="Cancel"
+                  disabled={savingUniversity}
                   style="Secondary"
                   className="py-2.5 px-4 text-[14px]"
                   onClick={() => setAddModalType(null)}
@@ -1040,54 +588,6 @@ export function AdminDashboardPage() {
         </div>
       )}
 
-      {/* Review Modal */}
-      {reviewModalItem && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#071b38]/60 backdrop-blur-sm animate-fadeIn">
-          <div className="bg-white rounded-20 shadow-2xl border border-[#e2ebf3] max-w-[560px] w-full p-6 sm:p-8 flex flex-col gap-5 animate-scaleUp">
-            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
-              <h3 className="text-[20px] font-bold text-[#071b38]">Review Submission</h3>
-              <button
-                onClick={() => setReviewModalItem(null)}
-                className="text-slate-400 hover:text-slate-700 cursor-pointer"
-              >
-                ✕
-              </button>
-            </div>
-
-            <div>
-              <BadgeTeal label={reviewModalItem.category} className="mb-1" />
-              <h4 className="text-[18px] font-bold text-[#071b38]">{reviewModalItem.title}</h4>
-              <p className="text-[13px] text-[#637b97] mt-0.5">
-                {reviewModalItem.institution} · Submitted by {reviewModalItem.submittedBy}
-              </p>
-            </div>
-
-            <div className="bg-[#f8fbfe] rounded-12 p-4 border border-[#e2ebf3]">
-              <span className="text-[12px] font-bold text-[#637b97] uppercase tracking-wider block mb-1">
-                Description &amp; Impact
-              </span>
-              <p className="text-[14px] text-slate-700 leading-relaxed">
-                {reviewModalItem.details}
-              </p>
-            </div>
-
-            <div className="flex gap-3 pt-2">
-              <Button
-                label="Approve & Publish Live"
-                style="Primary"
-                className="flex-1 py-2.5 text-[14px]"
-                onClick={() => handleApprove(reviewModalItem.id)}
-              />
-              <Button
-                label="Reject"
-                style="Secondary"
-                className="py-2.5 px-4 text-[14px] text-red-600 hover:bg-red-50"
-                onClick={() => handleReject(reviewModalItem.id)}
-              />
-            </div>
-          </div>
-        </div>
-      )}
     </div>
   );
 }

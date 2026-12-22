@@ -1,44 +1,60 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
+import { catalogService } from '../services/catalogService';
+import { useCatalog } from '../hooks/useCatalog';
+import { CatalogStatus } from './CatalogStatus';
 import { useApp } from '../context/AppContext';
 import { Button } from './Button';
-import { BadgeTeal, BadgeInfo } from './Badge';
-import { GmailOAuthButton } from './GmailOAuthButton';
+import { BadgeTeal } from './Badge';
+import { MajorDetailsDialog } from './MajorDetailsDialog';
 
 export function Modal() {
-  const { activeModal, modalData, closeModal, navigateTo, showToast, completeAuthLogin, currentUser, requireAuth } = useApp();
-  const [authMode, setAuthMode] = useState(modalData?.mode || 'login');
-  const [authError, setAuthError] = useState('');
-  const [formData, setFormData] = useState({ name: '', email: '', phone: '', password: '' });
+  const { activeModal, modalData: selected, closeModal, navigateTo, openModal, currentUser, requireAuth } = useApp();
+  const catalog = { 'scholarship-detail': 'scholarships', 'event-detail': 'events' }[activeModal];
+  const id = selected?.id;
+  const hasRecord = Boolean(catalog && /^[1-9]\d*$/.test(String(id)));
+  const loadDetail = useCallback(() => catalogService.detail(catalog, id), [catalog, id]);
+  const detail = useCatalog(loadDetail, hasRecord);
+  const modalData = hasRecord ? (detail.loading || detail.error ? null : detail.items) : selected;
+  const [registration, setRegistration] = useState(null);
+  const registrationOwner = String(currentUser?.role).toLowerCase() === 'student' ? currentUser.id : null;
+  const loadRegistration = useCallback(async () => (await catalogService.registration(id)).data, [id, registrationOwner]);
+  const registrationStatus = useCatalog(loadRegistration, catalog === 'events' && hasRecord && Boolean(registrationOwner));
+  const currentRegistration = registration && registration.id === id && registration.owner === registrationOwner ? registration : null;
+  const registrationRecord = currentRegistration?.record || registrationStatus.items;
+  const registered = ['registered', 'pending', 'attended'].includes(registrationRecord?.status);
+  const [searchText, setSearchText] = useState('');
+  const [query, setQuery] = useState('');
+  const loadSearch = useCallback(async () => {
+    const types = ['universities', 'majors', 'scholarships', 'events'];
+    const groups = await Promise.all(types.map(async type => ({ type, rows: await catalogService.preview(type, {
+      search: query, ...(type === 'events' ? { status: 'active' } : {}),
+    }) })));
+    return groups.flatMap(({ type, rows }) => rows.map(row => ({ type, row })));
+  }, [query]);
+  const search = useCatalog(loadSearch, activeModal === 'search-modal' && Boolean(query));
 
   useEffect(() => {
-    if (modalData?.mode) {
-      setAuthMode(modalData.mode);
+    if (activeModal === 'search-modal') {
+      setSearchText('');
+      setQuery('');
     }
-    setFormData((prev) => ({
-      ...prev,
-      name: currentUser?.name || prev.name || '',
-      email: currentUser?.email || prev.email || '',
-    }));
-    setAuthError('');
-  }, [modalData, currentUser]);
+  }, [activeModal]);
 
   if (!activeModal) return null;
+  if (activeModal === 'major-detail') {
+    return selected ? <MajorDetailsDialog key={selected.id} major={selected} /> : null;
+  }
 
-  const handleRegisterEvent = (e) => {
-    e.preventDefault();
-    if (!currentUser) {
-      closeModal();
-      requireAuth(null, 'Please sign in to reserve a seat for this event.');
-      return;
+  const handleRegisterEvent = async (event) => {
+    event.preventDefault();
+    if (!registrationOwner || currentRegistration?.saving) return;
+    setRegistration({ id, owner: registrationOwner, saving: true });
+    try {
+      const { data } = await catalogService.registration(id, 'POST');
+      setRegistration({ id, owner: registrationOwner, record: data });
+    } catch (error) {
+      setRegistration({ id, owner: registrationOwner, error: error.message });
     }
-    closeModal();
-    showToast(`Registration confirmed for ${modalData?.title}! Check your email.`);
-  };
-
-  const handleAuthSubmit = (e) => {
-    e.preventDefault();
-    closeModal();
-    showToast(authMode === 'login' ? 'Successfully logged in to EduPath!' : 'Account created successfully!');
   };
 
   return (
@@ -56,81 +72,13 @@ export function Modal() {
           ✕
         </button>
 
-        {/* 1. MAJOR DETAIL MODAL */}
-        {activeModal === 'major-detail' && modalData && (
-          <div className="flex flex-col gap-5">
-            <div className="flex items-center gap-2">
-              <BadgeTeal label={modalData.category} />
-              <BadgeInfo label={`${modalData.duration} Degree`} />
-            </div>
 
-            <div>
-              <h2 className="text-[24px] font-bold text-[#071b38] leading-tight">
-                {modalData.name}
-              </h2>
-              <p className="text-[14px] text-[#006cf9] font-medium mt-1">
-                {modalData.degree}
-              </p>
-            </div>
-
-            <div className="bg-[#f8fbfe] rounded-12 p-4 border border-[#e2ebf3]">
-              <h4 className="text-[13px] font-bold text-[#637b97] uppercase tracking-wider mb-1.5">
-                Overview & Career Impact
-              </h4>
-              <p className="text-[14px] text-[#071b38] leading-[22px]">
-                {modalData.overview || modalData.description}
-              </p>
-            </div>
-
-            <div>
-              <h4 className="text-[14px] font-bold text-[#071b38] mb-2">
-                Typical Career Outcomes
-              </h4>
-              <div className="flex flex-wrap gap-2">
-                {(modalData.careers || []).map((c) => (
-                  <span key={c} className="bg-[#ddf8f8] text-[#008a99] px-3 py-1 rounded-8 text-[13px] font-semibold">
-                    {c}
-                  </span>
-                ))}
-              </div>
-            </div>
-
-            <div>
-              <h4 className="text-[14px] font-bold text-[#071b38] mb-1.5">
-                Core Competencies & Skills
-              </h4>
-              <div className="flex flex-wrap gap-1.5">
-                {(modalData.skills || []).map((s) => (
-                  <span key={s} className="bg-slate-100 text-slate-700 px-2.5 py-1 rounded text-[12px] font-medium">
-                    {s}
-                  </span>
-                ))}
-              </div>
-            </div>
-
-            <div className="bg-[#eaf7ff] rounded-12 p-3.5 flex items-center justify-between">
-              <div>
-                <span className="text-[12px] text-[#637b97] block">Estimated Salary Range (Cambodia)</span>
-                <span className="text-[14px] font-bold text-[#006cf9]">{modalData.salaryRange}</span>
-              </div>
-              <Button
-                label="Find Universities"
-                style="Primary"
-                className="py-2 px-4 text-[13px]"
-                onClick={() => {
-                  closeModal();
-                  navigateTo('universities');
-                }}
-              />
-            </div>
-          </div>
-        )}
-
+        {hasRecord && <CatalogStatus loading={detail.loading} error={detail.error} retry={detail.retry} label="details" />}
         {/* 2. SCHOLARSHIP DETAIL MODAL */}
         {activeModal === 'scholarship-detail' && modalData && (
           <div className="flex flex-col gap-5">
             <div className="relative h-[160px] rounded-14 overflow-hidden -mt-2">
-              <img src={modalData.image} alt={modalData.title} className="w-full h-full object-cover" />
+              <img hidden={!modalData.image} src={modalData.image} alt="" className="w-full h-full object-cover" />
               <div className="absolute top-3 left-3">
                 <BadgeTeal label={modalData.badge} />
               </div>
@@ -177,18 +125,9 @@ export function Modal() {
             </div>
 
             <div className="flex gap-3 pt-2">
-              <Button
-                label="Apply Official Portal"
-                style="Primary"
-                className="flex-1 py-3 text-[14px]"
-                onClick={() => {
-                  closeModal();
-                  if (!requireAuth(null, 'Please sign in to apply for scholarships.')) {
-                    return;
-                  }
-                  showToast('Redirecting to official scholarship portal...');
-                }}
-              />
+              {/^https?:\/\//i.test(modalData.application_link || '') ? (
+                <a href={modalData.application_link} target="_blank" rel="noreferrer" className="rounded-12 bg-[#006cf9] px-4 py-3 text-white font-semibold">Apply on the official site</a>
+              ) : <p className="text-sm text-slate-600">An application link is unavailable.</p>}
               <Button
                 label="Close"
                 style="Secondary"
@@ -203,7 +142,7 @@ export function Modal() {
         {activeModal === 'event-detail' && modalData && (
           <div className="flex flex-col gap-5">
             <div className="relative h-[150px] rounded-14 overflow-hidden -mt-2">
-              <img src={modalData.image} alt={modalData.title} className="w-full h-full object-cover" />
+              <img hidden={!modalData.image} src={modalData.image} alt="" className="w-full h-full object-cover" />
               <div className="absolute top-3 left-3 bg-[#006cf9] text-white px-3 py-1 rounded-8 font-bold text-[13px]">
                 {modalData.day} {modalData.month}
               </div>
@@ -238,200 +177,42 @@ export function Modal() {
               </div>
             )}
 
-            {currentUser ? (
-              <form onSubmit={handleRegisterEvent} className="flex flex-col gap-3 pt-2 border-t border-slate-100">
-                <h4 className="text-[14px] font-bold text-[#071b38]">
-                  Reserve Your Free Seat ({modalData.seatsRemaining} spots left)
-                </h4>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                  <input
-                    type="text"
-                    required
-                    placeholder="Your Full Name"
-                    value={formData.name}
-                    onChange={(e) => setFormData({ ...formData, name: e.target.value })}
-                    className="border border-[#e2ebf3] rounded-10 px-3.5 py-2 text-[13px] focus:outline-none focus:ring-2 focus:ring-[#006cf9]"
-                  />
-                  <input
-                    type="email"
-                    required
-                    placeholder="Email Address"
-                    value={formData.email}
-                    onChange={(e) => setFormData({ ...formData, email: e.target.value })}
-                    className="border border-[#e2ebf3] rounded-10 px-3.5 py-2 text-[13px] focus:outline-none focus:ring-2 focus:ring-[#006cf9]"
-                  />
-                </div>
-                <Button
-                  type="submit"
-                  label="Confirm Free Registration  →"
-                  style="Primary"
-                  className="w-full py-3 text-[14px] mt-1"
-                />
-              </form>
-            ) : (
-              <div className="flex flex-col gap-3 pt-3 border-t border-slate-100">
-                <p className="text-[13.5px] text-[#637b97]">
-                  Sign in with your EduPath or Google account to reserve one of the {modalData.seatsRemaining} remaining spots.
-                </p>
-                <Button
-                  type="button"
-                  label="Sign in to Reserve Your Seat  →"
-                  style="Primary"
-                  className="w-full py-3 text-[14px]"
-                  onClick={() => {
-                    closeModal();
-                    requireAuth(null, 'Please sign in to reserve a seat for this event.');
-                  }}
-                />
-              </div>
-            )}
+            <CatalogStatus loading={registrationStatus.loading} error={registrationStatus.error} retry={registrationStatus.retry} label="registration" />
+            {registered ? <p role="status" className="font-semibold text-teal-800">{registrationRecord.status === 'registered' ? 'You are registered.' : 'Registration status: ' + registrationRecord.status}</p>
+              : !modalData.can_register ? <p className="text-sm text-slate-600">Registration is closed.</p>
+              : registrationOwner ? (
+                <form onSubmit={handleRegisterEvent} className="pt-3 border-t border-slate-100">
+                  {currentRegistration?.error && <p role="alert" className="mb-2 text-sm text-red-700">{currentRegistration.error}</p>}
+                  <Button type="submit" disabled={Boolean(currentRegistration?.saving || registrationStatus.loading)}
+                    label={currentRegistration?.saving ? 'Registering…' : 'Register for this event'} />
+                </form>
+              ) : currentUser ? <p className="text-sm text-slate-600">Event registration is available to student accounts.</p>
+              : <Button label="Sign in to register" onClick={() => {
+                closeModal();
+                requireAuth(null, 'Please sign in to register for this event.');
+              }} />}
           </div>
         )}
 
-        {/* 4. QUICK SEARCH MODAL */}
         {activeModal === 'search-modal' && (
           <div className="flex flex-col gap-4">
-            <h3 className="text-[20px] font-bold text-[#071b38]">
-              Quick Search EduPath
-            </h3>
-            <div className="flex items-center gap-3 px-4 py-3 bg-[#f8fbfe] rounded-12 border border-[#e2ebf3]">
-              <img src="/assets/icon-search.svg" alt="Search" className="size-5 opacity-70" />
-              <input
-                type="text"
-                autoFocus
-                placeholder="Search majors, universities, scholarships..."
-                className="bg-transparent text-[16px] text-[#071b38] w-full focus:outline-none"
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter') {
-                    closeModal();
-                    navigateTo('universities');
-                  }
-                }}
-              />
-            </div>
-            <div className="flex flex-col gap-2 pt-2">
-              <span className="text-[12px] font-bold text-[#637b97] uppercase">Quick Shortcuts</span>
-              <div className="flex flex-wrap gap-2">
-                {['Computer Science', 'RUPP Phnom Penh', 'STEM Scholarships', 'ITC Open House', 'AUPP Dual Degree'].map(item => (
-                  <button
-                    key={item}
-                    onClick={() => {
-                      closeModal();
-                      navigateTo('universities');
-                    }}
-                    className="bg-slate-100 hover:bg-[#006cf9] hover:text-white px-3 py-1.5 rounded-8 text-[13px] font-medium transition-colors"
-                  >
-                    {item}
-                  </button>
-                ))}
-              </div>
-            </div>
-          </div>
-        )}
-
-        {/* 5. AUTH MODAL (LOGIN / SIGN UP) */}
-        {activeModal === 'auth-modal' && (
-          <div className="flex flex-col gap-5">
-            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
-              <h2 className="text-[22px] font-bold text-[#071b38]">
-                {authMode === 'login' ? 'Log in to EduPath' : 'Create an Account'}
-              </h2>
-              <div className="flex gap-2 text-[13px] mr-6">
-                <button
-                  type="button"
-                  onClick={() => setAuthMode('login')}
-                  className={`font-semibold cursor-pointer ${authMode === 'login' ? 'text-[#006cf9]' : 'text-slate-400'}`}
-                >
-                  Log In
-                </button>
-                <span className="text-slate-300">·</span>
-                <button
-                  type="button"
-                  onClick={() => setAuthMode('signup')}
-                  className={`font-semibold cursor-pointer ${authMode === 'signup' ? 'text-[#006cf9]' : 'text-slate-400'}`}
-                >
-                  Sign Up
-                </button>
-              </div>
-            </div>
-
-            <GmailOAuthButton
-              mode={authMode}
-              onOAuthSuccess={(authResponse) => {
-                const user = authResponse?.user || { name: 'Google Student', email: '', role: 'student' };
-                closeModal();
-                completeAuthLogin(
-                  { ...user, provider: 'google' },
-                  authResponse?.accessToken || null,
-                  `Welcome, ${user.name}!`
-                );
-              }}
-              onOAuthError={(message) => setAuthError(message)}
-            />
-
-            {authError && (
-              <p className="text-[13px] text-red-600 bg-red-50 border border-red-200 rounded-10 px-3 py-2 font-medium">
-                {authError}
-              </p>
-            )}
-
-            <div className="relative flex items-center">
-              <div className="flex-grow border-t border-[#e2ebf3]" />
-              <span className="px-3 text-[12px] text-[#637b97] font-semibold uppercase">or</span>
-              <div className="flex-grow border-t border-[#e2ebf3]" />
-            </div>
-
-            <form onSubmit={handleAuthSubmit} className="flex flex-col gap-3.5">
-              {authMode === 'signup' && (
-                <div>
-                  <label className="text-[13px] font-semibold text-[#071b38] block mb-1">Full Name</label>
-                  <input
-                    type="text"
-                    required
-                    placeholder="e.g. Sok Daro"
-                    className="w-full border border-[#e2ebf3] rounded-10 px-3.5 py-2.5 text-[14px] focus:outline-none focus:ring-2 focus:ring-[#006cf9]"
-                  />
-                </div>
-              )}
-
-              <div>
-                <label className="text-[13px] font-semibold text-[#071b38] block mb-1">Email Address</label>
-                <input
-                  type="email"
-                  required
-                  placeholder="yourname@gmail.com"
-                  className="w-full border border-[#e2ebf3] rounded-10 px-3.5 py-2.5 text-[14px] focus:outline-none focus:ring-2 focus:ring-[#006cf9]"
-                />
-              </div>
-
-              <div>
-                <label className="text-[13px] font-semibold text-[#071b38] block mb-1">Password</label>
-                <input
-                  type="password"
-                  required
-                  placeholder="••••••••"
-                  className="w-full border border-[#e2ebf3] rounded-10 px-3.5 py-2.5 text-[14px] focus:outline-none focus:ring-2 focus:ring-[#006cf9]"
-                />
-              </div>
-
-              <Button
-                type="submit"
-                label={authMode === 'login' ? 'Log In' : 'Sign Up for Free'}
-                style="Primary"
-                className="w-full py-3 text-[15px] mt-1"
-              />
+            <h3 className="text-xl font-bold">Search EduPath</h3>
+            <form className="flex gap-2" onSubmit={event => { event.preventDefault(); setQuery(searchText.trim()); }}>
+              <input aria-label="Search universities, majors, scholarships and events" autoFocus value={searchText} maxLength={150}
+                onChange={event => setSearchText(event.target.value)} type="search" className="min-w-0 flex-1 rounded-10 border px-3" />
+              <Button type="submit" label="Search" disabled={!searchText.trim()} />
             </form>
-
-            <button
-              type="button"
-              onClick={() => {
-                closeModal();
-                navigateTo(authMode === 'signup' ? 'signup' : 'login');
-              }}
-              className="text-center text-[13px] font-semibold text-[#006cf9] hover:text-[#005ad4] cursor-pointer"
-            >
-              Open full-page {authMode === 'signup' ? 'Sign Up' : 'Login'} experience →
-            </button>
+            <CatalogStatus {...search} empty={Boolean(query && !search.items.length)} label="results" />
+            {search.items.map(({ type, row }) => (
+              <button type="button" key={type + ':' + row.id} className="rounded-10 border px-3 py-2 text-left hover:bg-sky-50"
+                onClick={() => {
+                  if (type === 'universities') { closeModal(); navigateTo('university-detail', row.id); }
+                  else openModal({ majors: 'major-detail', scholarships: 'scholarship-detail', events: 'event-detail' }[type], row);
+                }}>
+                <span className="block text-xs capitalize text-slate-500">{type}</span>
+                {row.name || row.title}
+              </button>
+            ))}
           </div>
         )}
 

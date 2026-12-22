@@ -10,11 +10,7 @@ export function CardEvent({ event }) {
     <div className="bg-white rounded-16 border border-[#e2ebf3] shadow-card hover:shadow-lg transition-all duration-300 flex flex-col overflow-hidden group">
       {/* Event Image & Date Badge */}
       <div className="relative h-[132px] w-full overflow-hidden bg-slate-100">
-        <img
-          src={event.image}
-          alt={event.title}
-          className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
-        />
+        {event.image && <img src={event.image} alt="" className="w-full h-full object-cover" />}
 
         {/* Event Date Block (Day + Month) */}
         <div className="absolute top-2.5 left-3 bg-[#006cf9] text-white rounded-8 px-2.5 py-1.5 flex flex-col items-center justify-center min-w-[50px] shadow-md">
