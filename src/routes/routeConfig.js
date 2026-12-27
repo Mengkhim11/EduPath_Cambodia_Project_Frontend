@@ -45,7 +45,7 @@ export const ROUTE_CONFIG = {
   },
   guidance: {
     path: '/guidance',
-    protected: true,
+    protected: false,
     authOnly: false,
     label: 'AI Career Guidance',
     title: 'AI Career Guidance · EduPath Cambodia',

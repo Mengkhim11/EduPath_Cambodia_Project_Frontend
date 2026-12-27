@@ -5,6 +5,7 @@ import { BannerAiGuidance } from '../components/BannerAiGuidance';
 import { Button } from '../components/Button';
 import { CatalogLoading } from '../components/Loading';
 import { universityService } from '../services/universityService';
+import { catalogSearchFields, rankSearch } from '../services/catalogSearch.js';
 
 const PAGE_SIZE = 12;
 
@@ -32,14 +33,10 @@ export function UniversitiesPage() {
   if (selectedLocation !== 'All locations' && !locations.includes(selectedLocation)) {
     locations.unshift(selectedLocation);
   }
-  const query = searchQuery.trim().toLowerCase();
-  const filteredUniversities = universities.filter((university) => {
-    const searchable = [university.name, university.shortName, university.location,
-      ...university.programs.flatMap(({ name, degree }) => [name, degree])];
-    return searchable.some((value) => value?.toLowerCase().includes(query))
-      && (selectedLocation === 'All locations' || university.province === selectedLocation)
-      && (selectedType === 'All' || university.type === selectedType);
-  });
+  const eligible = universities.filter(university =>
+    (selectedLocation === 'All locations' || university.province === selectedLocation) &&
+    (selectedType === 'All' || university.type === selectedType));
+  const filteredUniversities = rankSearch(eligible, searchQuery, row => catalogSearchFields('universities', row));
   const filterKey = JSON.stringify([searchQuery, selectedLocation, selectedType]);
   const totalPages = Math.max(1, Math.ceil(filteredUniversities.length / PAGE_SIZE));
   const page = pageState?.filterKey === filterKey ? Math.min(pageState.page, totalPages) : 1;

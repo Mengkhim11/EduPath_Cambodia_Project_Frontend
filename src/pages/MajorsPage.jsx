@@ -4,6 +4,7 @@ import { useApp } from '../context/AppContext';
 import { CardMajor } from '../components/CardMajor';
 import { BannerAiGuidance } from '../components/BannerAiGuidance';
 import { catalogService } from '../services/catalogService';
+import { catalogSearchFields, rankSearch } from '../services/catalogSearch.js';
 import { useCatalog } from '../hooks/useCatalog';
 import { CatalogStatus } from '../components/CatalogStatus';
 
@@ -19,11 +20,8 @@ export function MajorsPage() {
   const resultsHeading = useRef(null);
   const searchInput = useRef(null);
   const degrees = [...new Set(result.items.map(major => major.degree).filter(Boolean))].sort();
-  const query = searchQuery.trim().toLowerCase();
-  const matches = result.items.filter(major => (!degree || major.degree === degree) && (
-    !query || [major.name, major.description, ...major.universitiesOffering]
-      .some(text => text.toLowerCase().includes(query))
-  ));
+  const eligible = result.items.filter(major => !degree || major.degree === degree);
+  const matches = rankSearch(eligible, searchQuery, row => catalogSearchFields('majors', row));
   const totalPages = Math.ceil(matches.length / pageSize);
   const currentPage = Math.min(page, totalPages || 1);
   const offset = (currentPage - 1) * pageSize;

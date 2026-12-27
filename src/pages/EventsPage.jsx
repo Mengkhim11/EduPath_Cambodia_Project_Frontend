@@ -5,6 +5,8 @@ import { BannerAiGuidance } from '../components/BannerAiGuidance';
 import { catalogService } from '../services/catalogService';
 import { useCatalog } from '../hooks/useCatalog';
 import { CatalogStatus } from '../components/CatalogStatus';
+import { CatalogSearchInput } from '../components/CatalogSearchInput';
+import { catalogSearchFields, rankSearch } from '../services/catalogSearch.js';
 
 const load = () => catalogService.list('events', { status: 'active' });
 
@@ -12,16 +14,18 @@ export function EventsPage() {
   const result = useCatalog(load);
   const eventsData = result.items;
   const [filterType, setFilterType] = useState('All');
+  const [query, setQuery] = useState('');
 
   const filterTabs = ['All', 'In person', 'Seminars', 'Open house'];
 
-  const filtered = eventsData.filter((e) => {
+  const eligible = eventsData.filter((e) => {
     if (filterType === 'All') return true;
     if (filterType === 'In person') return e.event_type !== 'webinar' && Boolean(e.location);
     if (filterType === 'Seminars') return e.type.toLowerCase().includes('seminar');
     if (filterType === 'Open house') return e.type.toLowerCase().includes('open house');
     return true;
   });
+  const filtered = rankSearch(eligible, query, row => catalogSearchFields('events', row));
 
   return (
     <div className="flex flex-col w-full">
@@ -45,6 +49,7 @@ export function EventsPage() {
 
       {/* Main Content */}
       <div className="max-w-[1440px] mx-auto px-6 sm:px-12 lg:px-16 py-10 flex flex-col gap-8 w-full">
+        <CatalogSearchInput label="Search events" value={query} onChange={setQuery} />
         {/* Filter Tabs */}
         <div className="flex items-center gap-2 overflow-x-auto pb-1 no-scrollbar">
           {filterTabs.map((tab) => (

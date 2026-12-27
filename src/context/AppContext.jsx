@@ -1,6 +1,7 @@
 import React, { createContext, useContext, useState, useEffect, useCallback, useRef } from 'react';
 import { catalogService, catalogTypes } from '../services/catalogService';
 import { logoutSession } from '../services/authClient';
+import { aiService } from '../services/aiService';
 import { BusyLabel } from '../components/Loading';
 import { getStoredAccessToken, setStoredAccessToken } from '../services/api';
 import {
@@ -45,6 +46,7 @@ const DEFAULT_AI_GUIDED_STATE = {
   selectedOption: null,
   customText: '',
   analyzing: false,
+  pendingAnalysis: false,
 };
 
 function getAiStorageKey(user) {
@@ -57,6 +59,8 @@ function loadStoredAiSession(user) {
     if (raw) {
       const parsed = JSON.parse(raw);
       return {
+        transferId: parsed.transferId,
+        draft: typeof parsed.draft === 'string' ? parsed.draft : '',
         lang: parsed.lang === 'km' ? 'km' : 'en',
         messages:
           Array.isArray(parsed.messages) && parsed.messages.length > 0
@@ -76,10 +80,20 @@ function loadStoredAiSession(user) {
     // Ignore storage errors
   }
   return {
+    draft: '',
     lang: 'en',
     messages: [createWelcomeMessage('en')],
     guidedState: DEFAULT_AI_GUIDED_STATE,
   };
+}
+
+function mergeAiMessages(existing, imported) {
+  const ids = new Set(existing.map(message => message.id));
+  return [...existing, ...imported.filter(message => {
+    if (ids.has(message.id)) return false;
+    ids.add(message.id);
+    return true;
+  })];
 }
 
 function loadStoredUser() {
@@ -207,29 +221,85 @@ export function AppProvider({ children }) {
   const [aiLang, setAiLang] = useState(initialAiRef.current.lang);
   const [aiMessages, setAiMessages] = useState(initialAiRef.current.messages);
   const [aiGuidedState, setAiGuidedState] = useState(initialAiRef.current.guidedState);
+  const [aiDraft, setAiDraft] = useState(initialAiRef.current.draft);
   const [aiChatLoading, setAiChatLoading] = useState(false);
-  const aiUserKeyRef = useRef(getAiStorageKey(initialUserRef.current));
+  const [aiOwner, setAiOwner] = useState(getAiStorageKey(initialUserRef.current));
+  const [aiImportAttempt, setAiImportAttempt] = useState(0);
+  const [aiImport, setAiImport] = useState(null);
+  const aiKey = getAiStorageKey(currentUser);
+  const onGuidance = currentPage === 'guidance';
+  const aiOwnerRef = useRef(aiKey);
+  aiOwnerRef.current = aiKey;
 
   useEffect(() => {
-    const nextKey = getAiStorageKey(currentUser);
-    if (aiUserKeyRef.current !== nextKey) {
-      aiUserKeyRef.current = nextKey;
+    if (aiOwner !== aiKey) {
       const loaded = loadStoredAiSession(currentUser);
+      setAiOwner(aiKey);
       setAiLang(loaded.lang);
       setAiMessages(loaded.messages);
       setAiGuidedState(loaded.guidedState);
+      setAiDraft(loaded.draft);
       setAiChatLoading(false);
     }
-  }, [currentUser]);
+  }, [currentUser, aiKey, aiOwner]);
 
   useEffect(() => {
+    if (!currentUser) return;
+    const guest = loadStoredAiSession(null);
+    const messages = guest.messages.filter(message => message.id !== 'welcome' && message.type !== 'error');
+    if (!onGuidance && !messages.length && !guest.draft) return;
+    let active = true;
+    const guestKey = getAiStorageKey(null);
+    const load = async () => {
+      const rawGuest = localStorage.getItem(guestKey);
+      if (messages.length) {
+        const transferId = guest.transferId || crypto.randomUUID();
+        const pendingGuest = JSON.stringify({ ...guest, transferId });
+        localStorage.setItem(guestKey, pendingGuest);
+        await aiService.importGuestChat(transferId, { ...guest, messages });
+        if (!active || aiOwnerRef.current !== aiKey) return;
+        const account = loadStoredAiSession(currentUser);
+        const merged = mergeAiMessages(account.messages, messages);
+        const session = {
+          lang: guest.lang,
+          messages: merged,
+          draft: guest.draft || account.draft,
+          guidedState: guest.guidedState.active ? guest.guidedState : account.guidedState,
+        };
+        localStorage.setItem(aiKey, JSON.stringify(session));
+        if (localStorage.getItem(guestKey) === pendingGuest) localStorage.removeItem(guestKey);
+        setAiMessages(merged);
+        setAiLang(guest.lang);
+        setAiGuidedState(session.guidedState);
+        setAiDraft(session.draft);
+      } else if (!localStorage.getItem(aiKey)) {
+        const conversations = await aiService.listImportedChats();
+        if (!active || aiOwnerRef.current !== aiKey) return;
+        const restored = conversations.reduce((all, chat) => mergeAiMessages(all, chat.messages), []);
+        if (restored.length) setAiMessages(restored);
+      }
+      if (!messages.length && rawGuest && guest.draft && active && aiOwnerRef.current === aiKey) {
+        setAiDraft(previous => previous || guest.draft);
+      }
+    };
+    setAiImport({ key: aiKey, loading: true });
+    load().then(() => {
+      if (active) setAiImport({ key: aiKey });
+    }, error => {
+      if (active) setAiImport({ key: aiKey, error: error.message || 'Could not save your guest chat.' });
+    });
+    return () => { active = false; };
+  }, [aiKey, aiImportAttempt, onGuidance, currentUser]);
+
+  useEffect(() => {
+    if (aiOwner !== aiKey || (currentUser && (aiImport?.key !== aiKey || aiImport.loading))) return;
     try {
-      const storageKey = getAiStorageKey(currentUser);
       localStorage.setItem(
-        storageKey,
+        aiKey,
         JSON.stringify({
           lang: aiLang,
-          messages: aiMessages.slice(-60),
+          messages: aiMessages,
+          draft: aiDraft,
           guidedState: {
             ...aiGuidedState,
             loadingQuestions: false,
@@ -240,7 +310,7 @@ export function AppProvider({ children }) {
     } catch {
       // Ignore storage quota errors
     }
-  }, [currentUser, aiLang, aiMessages, aiGuidedState]);
+  }, [currentUser, currentPage, aiKey, aiOwner, aiImport, aiLang, aiMessages, aiGuidedState, aiDraft]);
 
   const currentUserRef = useRef(currentUser);
   const currentPageRef = useRef(currentPage);
@@ -659,6 +729,7 @@ export function AppProvider({ children }) {
       setAiMessages(welcome);
       setAiGuidedState(DEFAULT_AI_GUIDED_STATE);
       setAiChatLoading(false);
+      setAiDraft('');
       try {
         localStorage.removeItem(getAiStorageKey(currentUserRef.current));
       } catch {
@@ -700,14 +771,19 @@ export function AppProvider({ children }) {
         aiLaunchRequest,
         openAiGuidance,
         clearAiLaunchRequest,
-        aiLang,
+        aiLang: aiOwner === aiKey ? aiLang : 'en',
         setAiLang,
-        aiMessages,
-        setAiMessages,
-        aiGuidedState,
-        setAiGuidedState,
+        aiMessages: aiOwner === aiKey ? aiMessages : [],
+        setAiMessages: update => { if (aiOwnerRef.current === aiKey) setAiMessages(update); },
+        aiGuidedState: aiOwner === aiKey ? aiGuidedState : DEFAULT_AI_GUIDED_STATE,
+        setAiGuidedState: update => { if (aiOwnerRef.current === aiKey) setAiGuidedState(update); },
         aiChatLoading,
-        setAiChatLoading,
+        setAiChatLoading: update => { if (aiOwnerRef.current === aiKey) setAiChatLoading(update); },
+        aiDraft: aiOwner === aiKey ? aiDraft : '',
+        setAiDraft: update => { if (aiOwnerRef.current === aiKey) setAiDraft(update); },
+        aiImportLoading: Boolean(currentUser && (aiImport?.key !== aiKey || aiImport.loading)),
+        aiImportError: aiImport?.key === aiKey ? aiImport.error : '',
+        retryAiImport: () => setAiImportAttempt(attempt => attempt + 1),
         resetAiChat,
         currentUser,
         accessToken: getStoredAccessToken(),

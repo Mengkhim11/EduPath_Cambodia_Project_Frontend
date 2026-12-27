@@ -6,15 +6,24 @@ import { CardScholarship } from '../components/CardScholarship';
 import { CardEvent } from '../components/CardEvent';
 import { Button } from '../components/Button';
 import { CatalogStatus } from '../components/CatalogStatus';
-import { catalogEntity } from '../services/catalogService';
+import { CatalogSearchInput } from '../components/CatalogSearchInput';
+import { catalogEntity, catalogTypes } from '../services/catalogService';
+import { catalogSearchFields, rankSearch } from '../services/catalogSearch.js';
 
 export function FavoritesPage() {
   const { favorites, favoritesError, favoritesLoading, retryFavorites, navigateTo } = useApp();
   const [activeTab, setActiveTab] = useState('all');
-  const { universities: savedUniversities = [], majors: savedMajors = [],
-    scholarships: savedScholarships = [], events: savedEvents = [] } = favorites;
+  const [query, setQuery] = useState('');
+  const counts = Object.fromEntries(catalogTypes.map(type => [type, (favorites[type] || []).length]));
+  const matches = Object.fromEntries(catalogTypes.map(type => [
+    type, rankSearch(favorites[type] || [], query, row => catalogSearchFields(type, row)),
+  ]));
+  const { universities: savedUniversities, majors: savedMajors, scholarships: savedScholarships, events: savedEvents } = matches;
 
-  const totalCount = savedUniversities.length + savedMajors.length + savedScholarships.length + savedEvents.length;
+  const totalCount = Object.values(counts).reduce((sum, count) => sum + count, 0);
+  const visibleCount = activeTab === 'all'
+    ? Object.values(matches).reduce((sum, items) => sum + items.length, 0)
+    : matches[activeTab].length;
 
   return (
     <div className="flex flex-col w-full min-h-[80vh]">
@@ -35,15 +44,15 @@ export function FavoritesPage() {
 
       {/* Main Content */}
       <div className="max-w-[1440px] mx-auto px-6 sm:px-12 lg:px-16 py-10 flex flex-col gap-8 w-full flex-1">
-        
+        {totalCount > 0 && <CatalogSearchInput label="Search saved items" value={query} onChange={setQuery} />}
         {/* Filter Tabs */}
         <div className="flex items-center gap-2 overflow-x-auto pb-1 no-scrollbar border-b border-[#e2ebf3]">
           {[
             { id: 'all', label: `All Items (${totalCount})` },
-            { id: 'universities', label: `Universities (${savedUniversities.length})` },
-            { id: 'majors', label: `Majors (${savedMajors.length})` },
-            { id: 'scholarships', label: `Scholarships (${savedScholarships.length})` },
-            { id: 'events', label: `Events (${savedEvents.length})` }
+            { id: 'universities', label: `Universities (${counts.universities})` },
+            { id: 'majors', label: `Majors (${counts.majors})` },
+            { id: 'scholarships', label: `Scholarships (${counts.scholarships})` },
+            { id: 'events', label: `Events (${counts.events})` }
           ].map(tab => (
             <button
               key={tab.id}
@@ -64,6 +73,10 @@ export function FavoritesPage() {
             <CatalogStatus loading={favoritesLoading} error={favoritesError} retry={retryFavorites} label="saved items"
               kind={catalogEntity[activeTab] || 'university'} count={activeTab === 'majors' ? 3 : 4} />
           </div>
+        )}
+
+        {totalCount > 0 && Boolean(query.trim()) && !visibleCount && !favoritesLoading && !favoritesError && (
+          <CatalogStatus empty label="saved items" />
         )}
 
         {totalCount === 0 && !favoritesLoading && !favoritesError ? (

@@ -21,7 +21,7 @@ import { VerifyEmailPage } from './pages/VerifyEmailPage';
 import { ResetPasswordPage } from './pages/ResetPasswordPage';
 
 function AppContent() {
-  const { currentPage } = useApp();
+  const { currentPage, currentUser } = useApp();
 
   if (currentPage === 'verify-email') {
     return (
@@ -67,11 +67,7 @@ function AppContent() {
       case 'events':
         return <EventsPage />;
       case 'guidance':
-        return (
-          <ProtectedRoute page="guidance">
-            <AiGuidancePage />
-          </ProtectedRoute>
-        );
+        return <AiGuidancePage key={currentUser?.id ?? currentUser?.email ?? 'guest'} />;
       case 'favorites':
         return (
           <ProtectedRoute page="favorites">

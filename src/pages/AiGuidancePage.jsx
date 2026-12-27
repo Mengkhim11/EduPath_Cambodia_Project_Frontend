@@ -5,19 +5,23 @@ import {
   Bot,
   Building2,
   Check,
-  CheckCircle2,
   Compass,
   GraduationCap,
   MessageSquare,
   RotateCcw,
   Send,
   Sparkles,
-  User,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { BadgeTeal, BadgeInfo } from '../components/Badge';
 import { aiService } from '../services/aiService';
 import { userService } from '../services/userService';
+import { AiReply } from '../components/AiReply';
+import { useCatalog } from '../hooks/useCatalog';
+import { universityService } from '../services/universityService';
+import { findRecommendedSchool, getMajorAssessmentLanguage } from '../services/aiGuidance.js';
+
+const loadDirectory = () => universityService.getDirectory();
 
 const KEYWORD_CHIPS = {
   en: [
@@ -35,65 +39,6 @@ const KEYWORD_CHIPS = {
     { label: 'ជំនាញធុរកិច្ច និងហិរញ្ញវត្ថុ', prompt: 'តើជំនាញធុរកិច្ច ហិរញ្ញវត្ថុ និង FinTech គួររៀននៅសាលាណា?' },
   ],
 };
-
-function renderInlineFormatting(text) {
-  const parts = String(text).split(/(\*\*[^*]+\*\*)/g);
-  return parts.map((part, i) => {
-    if (part.startsWith('**') && part.endsWith('**')) {
-      return (
-        <strong key={i} className="font-semibold text-[#071b38]">
-          {part.slice(2, -2)}
-        </strong>
-      );
-    }
-    return <React.Fragment key={i}>{part}</React.Fragment>;
-  });
-}
-
-function FormattedMarkdown({ content }) {
-  const lines = String(content || '').split('\n');
-  return (
-    <div className="space-y-1.5 text-[14px] leading-relaxed">
-      {lines.map((rawLine, idx) => {
-        const line = rawLine.trim();
-        if (!line) return <div key={idx} className="h-1" />;
-
-        if (line.startsWith('### ')) {
-          return (
-            <h4 key={idx} className="pt-1 text-[15px] font-bold text-[#071b38]">
-              {renderInlineFormatting(line.slice(4))}
-            </h4>
-          );
-        }
-        if (line.startsWith('## ')) {
-          return (
-            <h3 key={idx} className="pt-1.5 text-[16px] font-bold text-[#071b38]">
-              {renderInlineFormatting(line.slice(3))}
-            </h3>
-          );
-        }
-        if (/^[-*•]\s+/.test(line)) {
-          return (
-            <div key={idx} className="flex items-start gap-2 pl-1">
-              <span className="mt-2 size-1.5 rounded-full bg-[#006cf9] shrink-0" />
-              <span>{renderInlineFormatting(line.replace(/^[-*•]\s+/, ''))}</span>
-            </div>
-          );
-        }
-        if (/^\d+\.\s+/.test(line)) {
-          const match = line.match(/^(\d+\.)\s+(.*)$/);
-          return (
-            <div key={idx} className="flex items-start gap-2 pl-1">
-              <span className="font-bold text-[#006cf9] shrink-0">{match[1]}</span>
-              <span>{renderInlineFormatting(match[2])}</span>
-            </div>
-          );
-        }
-        return <p key={idx}>{renderInlineFormatting(line)}</p>;
-      })}
-    </div>
-  );
-}
 
 function normalizeAssessmentQuestions(payload, lang) {
   const sections = Array.isArray(payload) ? payload : payload?.sections || [];
@@ -142,6 +87,7 @@ function buildRecommendationChatSummary(data) {
 export function AiGuidancePage() {
   const {
     currentUser,
+    requireAuth,
     showToast,
     navigateTo,
     setSearchQuery,
@@ -156,11 +102,27 @@ export function AiGuidancePage() {
     aiChatLoading: chatLoading,
     setAiChatLoading: setChatLoading,
     resetAiChat,
+    aiDraft: inputText,
+    setAiDraft: setInputText,
+    aiImportLoading,
+    aiImportError,
+    retryAiImport,
   } = useApp();
 
   const [aiHealth, setAiHealth] = useState({ status: 'checking', chatModel: '' });
   const [studentProfile, setStudentProfile] = useState(null);
-  const [inputText, setInputText] = useState('');
+  const [guestRemaining, setGuestRemaining] = useState(null);
+  const { items: universityDirectory } = useCatalog(loadDirectory, messages.some(message => message.type === 'recommendation'));
+  const guestExhausted = !currentUser && guestRemaining === 0;
+
+  useEffect(() => {
+    if (currentUser) return;
+    let active = true;
+    aiService.guestStatus().then(({ remaining }) => {
+      if (active) setGuestRemaining(previous => previous ?? remaining);
+    }).catch(() => {});
+    return () => { active = false; };
+  }, [currentUser]);
 
   const chatScrollRef = useRef(null);
   const inputRef = useRef(null);
@@ -200,6 +162,7 @@ export function AiGuidancePage() {
   // Check AI service health & load student profile if logged in as student
   useEffect(() => {
     let active = true;
+    setStudentProfile(null);
     aiService
       .health()
       .then((res) => {
@@ -243,7 +206,9 @@ export function AiGuidancePage() {
 
   const sendChatMessage = async (rawText) => {
     const text = String(rawText || '').trim();
-    if (!text || chatLoading || guidedState.analyzing) return;
+    if (!text || chatLoading || guidedState.active || aiImportLoading) return;
+    const assessmentLanguage = getMajorAssessmentLanguage(text);
+    if (assessmentLanguage) return startGuidedAdvisor(assessmentLanguage, text);
 
     const userMsg = {
       id: `user-${Date.now()}`,
@@ -262,8 +227,10 @@ export function AiGuidancePage() {
       const res = await aiService.chat({
         message: text,
         history,
-        ...(studentProfile ? { studentProfile } : {}),
+        language: lang,
+        ...(currentUser?.role === 'student' && studentProfile ? { studentProfile } : {}),
       });
+      if (Number.isInteger(res.remaining)) setGuestRemaining(res.remaining);
       const data = res?.data || res;
       const reply =
         data?.reply ||
@@ -288,6 +255,12 @@ export function AiGuidancePage() {
         chatModel: data?.modelUsed || prev.chatModel,
       }));
     } catch (err) {
+      if (err.data?.code === 'AI_GUEST_LIMIT') {
+        setGuestRemaining(0);
+        setMessages(previous => previous.filter(message => message.id !== userMsg.id));
+        setInputText(text);
+        return;
+      }
       setMessages((prev) => [
         ...prev,
         {
@@ -305,17 +278,19 @@ export function AiGuidancePage() {
     }
   };
 
-  const startGuidedAdvisor = async (selectedLang = lang) => {
-    if (guidedState.loadingQuestions || guidedState.analyzing || chatLoading) return;
+  const startGuidedAdvisor = async (selectedLang = lang, prompt) => {
+    if (guidedState.active || chatLoading || aiImportLoading) return;
+    setLang(selectedLang);
+    setInputText('');
 
     const introUserMsg = {
       id: `user-guide-${Date.now()}`,
       role: 'user',
       type: 'text',
       text:
-        selectedLang === 'km'
+        prompt || (selectedLang === 'km'
           ? 'ជួយណែនាំជំនាញ និងសាកលវិទ្យាល័យដែលស័ក្តិសមនឹងខ្ញុំ'
-          : 'Help me find the best major and university for me!',
+          : 'Help me find the best major and university for me!'),
     };
     setMessages((prev) => [...prev, introUserMsg]);
 
@@ -337,7 +312,7 @@ export function AiGuidancePage() {
     } catch {
       // Handle unavailable and empty assessments together below.
     }
-    if (!loadedQuestions.length) {
+    if (loadedQuestions.length !== 9) {
       setGuidedState((prev) => ({ ...prev, active: false, loadingQuestions: false }));
       showToast('Assessment questions are unavailable. Please try again later.');
       return;
@@ -364,14 +339,14 @@ export function AiGuidancePage() {
         question: firstQ,
         questionIndex: 0,
         totalQuestions: loadedQuestions.length,
-        text: `${firstQ.sectionTitle ? `**${firstQ.sectionTitle}**\n` : ''}Question 1 of ${loadedQuestions.length}: ${firstQ.title}`,
+        text: `${firstQ.sectionTitle ? `**${firstQ.sectionTitle}**\n` : ''}${selectedLang === 'km' ? 'សំណួរ' : 'Question'} 1 / ${loadedQuestions.length}: ${firstQ.title}`,
       },
     ]);
   };
 
   // Handle prompt/quiz launch requests coming from BannerAiGuidance
   useEffect(() => {
-    if (!aiLaunchRequest) return;
+    if (!aiLaunchRequest || aiImportLoading) return;
     const req = aiLaunchRequest;
     clearAiLaunchRequest();
     if (req.startAssessment) {
@@ -379,12 +354,14 @@ export function AiGuidancePage() {
     } else if (req.prompt) {
       sendChatMessage(req.prompt);
     }
-  }, [aiLaunchRequest]);
+  }, [aiLaunchRequest, aiImportLoading]);
 
-  const submitGuidedAnswer = async ({ forceFinish = false, externalCustomText = '' } = {}) => {
+  const submitGuidedAnswer = async ({ externalCustomText = '' } = {}) => {
+    if (aiImportLoading || guidedState.analyzing) return;
     const { questions, currentIndex, answers, selectedOption, customText } = guidedState;
     const currentQ = questions[currentIndex];
     const combinedCustom = (externalCustomText || customText || '').trim();
+    if (currentQ && !selectedOption && !combinedCustom) return;
 
     let updatedAnswers = [...answers];
 
@@ -418,7 +395,7 @@ export function AiGuidancePage() {
     }
 
     const hasMore = currentIndex + 1 < questions.length;
-    if (!forceFinish && hasMore) {
+    if (hasMore) {
       const nextIndex = currentIndex + 1;
       const nextQ = questions[nextIndex];
       setGuidedState((prev) => ({
@@ -439,7 +416,7 @@ export function AiGuidancePage() {
           question: nextQ,
           questionIndex: nextIndex,
           totalQuestions: questions.length,
-          text: `${nextQ.sectionTitle ? `**${nextQ.sectionTitle}**\n` : ''}Question ${nextIndex + 1} of ${questions.length}: ${nextQ.title}`,
+          text: `${nextQ.sectionTitle ? `**${nextQ.sectionTitle}**\n` : ''}${lang === 'km' ? 'សំណួរ' : 'Question'} ${nextIndex + 1} / ${questions.length}: ${nextQ.title}`,
         },
       ]);
       return;
@@ -457,11 +434,13 @@ export function AiGuidancePage() {
     }));
     setInputText('');
 
+    let retryAnalysis = false;
     try {
       const res = await aiService.analyzeMajorAssessment({
         language: lang,
         answers: updatedAnswers,
       });
+      if (Number.isInteger(res.remaining)) setGuestRemaining(res.remaining);
       const analysis = res?.data;
 
       setMessages((prev) => [
@@ -476,45 +455,16 @@ export function AiGuidancePage() {
         },
       ]);
     } catch (err) {
-      // Fallback: try /api/ai/chat if structured analyze fails
-      try {
-        const answerSummary = updatedAnswers
-          .map(
-            (a, i) =>
-              `${i + 1}. ${[a.selectedOptionText, a.customText].filter(Boolean).join(' — ')}`
-          )
-          .join('\n');
-        const chatFallback = await aiService.chat({
-          message: `Based on these answers from a Cambodian student, recommend the top 3 university majors and the best Cambodian universities (like RUPP, ITC, CADT, Paragon, AUPP, NUM, RULE, UHS) for each:\n${answerSummary}`,
-          history: [],
-          ...(studentProfile ? { studentProfile } : {}),
-        });
-        const reply = chatFallback?.data?.reply || chatFallback?.reply;
-        setMessages((prev) => [
-          ...prev,
-          {
-            id: `rec-chat-${Date.now()}`,
-            role: 'model',
-            type: 'text',
-            text: reply,
-          },
-        ]);
-      } catch {
-        setMessages((prev) => [
-          ...prev,
-          {
-            id: `err-rec-${Date.now()}`,
-            role: 'model',
-            type: 'error',
-            historyText: false,
-            text:
-              err?.message ||
-              'Failed to analyze your answers. Please check that the backend and AI service are running.',
-          },
-        ]);
-      }
+      retryAnalysis = true;
+      if (err.data?.code === 'AI_GUEST_LIMIT') setGuestRemaining(0);
+      else setMessages(previous => [...previous, {
+        id: `err-rec-${Date.now()}`, role: 'model', type: 'error', historyText: false,
+        text: err.message || 'Could not analyze your answers. Please try again.',
+      }]);
     } finally {
-      setGuidedState({
+      if (retryAnalysis) {
+        setGuidedState(previous => ({ ...previous, currentIndex: questions.length, pendingAnalysis: true, analyzing: false }));
+      } else setGuidedState({
         active: false,
         loadingQuestions: false,
         questions: [],
@@ -531,6 +481,7 @@ export function AiGuidancePage() {
     e.preventDefault();
     const trimmed = inputText.trim();
     if (!trimmed) return;
+    if (guidedState.pendingAnalysis) return;
 
     if (guidedState.active && !guidedState.analyzing && !guidedState.loadingQuestions) {
       submitGuidedAnswer({ externalCustomText: trimmed });
@@ -545,8 +496,12 @@ export function AiGuidancePage() {
     setInputText('');
   };
 
-  const handleExploreSchool = (schoolName) => {
-    setSearchQuery(schoolName.split('-')[0].trim());
+  const handleExploreSchool = ({ university, searchName }) => {
+    if (university) {
+      navigateTo('university-detail', university.id);
+      return;
+    }
+    setSearchQuery(searchName);
     navigateTo('universities');
   };
 
@@ -609,6 +564,7 @@ export function AiGuidancePage() {
               <button
                 type="button"
                 onClick={() => setLang('en')}
+                disabled={guidedState.active}
                 className={`px-3 py-1.5 rounded-10 text-[12px] font-semibold cursor-pointer transition-colors ${
                   lang === 'en' ? 'bg-white text-[#071b38]' : 'text-white/80 hover:text-white'
                 }`}
@@ -618,6 +574,7 @@ export function AiGuidancePage() {
               <button
                 type="button"
                 onClick={() => setLang('km')}
+                disabled={guidedState.active}
                 className={`px-3 py-1.5 rounded-10 text-[12px] font-semibold cursor-pointer transition-colors ${
                   lang === 'km' ? 'bg-white text-[#071b38]' : 'text-white/80 hover:text-white'
                 }`}
@@ -629,7 +586,7 @@ export function AiGuidancePage() {
             <button
               type="button"
               onClick={() => startGuidedAdvisor(lang)}
-              disabled={guidedState.analyzing || guidedState.loadingQuestions}
+              disabled={guidedState.active || chatLoading || aiImportLoading}
               className="inline-flex items-center gap-2 px-4 py-2 rounded-12 bg-[#00a3b3] hover:bg-[#008e9c] text-white text-[13px] font-semibold shadow-sm transition-colors cursor-pointer disabled:opacity-60"
             >
               <Compass className="size-4" />
@@ -639,6 +596,7 @@ export function AiGuidancePage() {
             <button
               type="button"
               onClick={handleResetChat}
+              disabled={aiImportLoading || chatLoading || guidedState.analyzing}
               title="New conversation"
               className="inline-flex items-center gap-1.5 px-3 py-2 rounded-12 bg-white/10 hover:bg-white/20 text-white text-[13px] font-medium border border-white/15 cursor-pointer transition-colors"
             >
@@ -681,7 +639,7 @@ export function AiGuidancePage() {
               <button
                 type="button"
                 onClick={() => startGuidedAdvisor(lang)}
-                disabled={guidedState.analyzing || guidedState.loadingQuestions}
+                disabled={guidedState.active || chatLoading || aiImportLoading}
                 className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-[#eaf7ff] border border-[#9cc5fb] text-[#006cf9] text-[12.5px] font-semibold hover:bg-[#dceeff] transition-colors cursor-pointer"
               >
                 <Sparkles className="size-3.5" />
@@ -695,7 +653,7 @@ export function AiGuidancePage() {
                   key={kw.label}
                   type="button"
                   onClick={() => sendChatMessage(kw.prompt)}
-                  disabled={chatLoading || guidedState.analyzing}
+                  disabled={chatLoading || guidedState.active || aiImportLoading}
                   className="px-3.5 py-1.5 rounded-full bg-white border border-[#e2ebf3] text-[#071b38] text-[12.5px] font-medium hover:border-[#006cf9] hover:text-[#006cf9] transition-colors cursor-pointer disabled:opacity-50"
                 >
                   {kw.label}
@@ -708,48 +666,32 @@ export function AiGuidancePage() {
           <div
             ref={chatScrollRef}
             onScroll={handleChatScroll}
-            className="flex-1 overflow-y-auto p-5 sm:p-6 space-y-5 max-h-[540px]"
+            className="flex-1 overflow-y-auto px-4 py-6 sm:px-8 space-y-7 max-h-[620px]"
           >
             {messages.map((msg) => (
               <div
                 key={msg.id}
-                className={`flex items-start gap-3 ${
-                  msg.role === 'user' ? 'flex-row-reverse' : ''
+                className={`mx-auto flex max-w-[800px] items-start gap-3 ${
+                  msg.role === 'user' ? 'justify-end' : ''
                 }`}
               >
-                {/* Avatar */}
-                <div
-                  className={`size-9 rounded-full flex items-center justify-center shrink-0 shadow-xs ${
-                    msg.role === 'user'
-                      ? 'bg-[#006cf9] text-white'
-                      : msg.type === 'error'
-                        ? 'bg-rose-100 text-rose-600'
-                        : 'bg-[#eaf7ff] text-[#006cf9] border border-blue-100'
-                  }`}
-                >
-                  {msg.role === 'user' ? (
-                    <User className="size-4" />
-                  ) : msg.type === 'error' ? (
-                    <AlertCircle className="size-4" />
-                  ) : (
-                    <Bot className="size-4" />
-                  )}
-                </div>
+                {msg.role !== 'user' && (
+                  <div aria-hidden="true" className={`mt-1 grid size-8 shrink-0 place-items-center rounded-full ${
+                    msg.type === 'error' ? 'bg-rose-100 text-rose-600' : 'bg-[#eaf7ff] text-[#006cf9]'
+                  }`}>
+                    {msg.type === 'error' ? <AlertCircle className="size-4" /> : <Bot className="size-4" />}
+                  </div>
+                )}
 
                 {/* Bubble */}
                 {msg.type === 'recommendation' && msg.data ? (
-                  <div className="flex-1 max-w-[92%] space-y-5">
+                  <div className="min-w-0 flex-1 space-y-5">
                     {/* Diagnostic Header Card */}
-                    <div className="bg-gradient-to-r from-[#071b38] to-[#006cf9] text-white rounded-16 p-5 sm:p-6 shadow-sm">
-                      <div className="flex items-center gap-2 text-[#7ce8ff] text-[12px] font-bold uppercase tracking-wider">
-                        <CheckCircle2 className="size-4" />
-                        Personalized AI Major &amp; University Recommendation
-                      </div>
-                      {msg.data.studentSummary && (
-                        <p className="mt-2.5 text-[14.5px] text-white/95 leading-relaxed">
-                          {msg.data.studentSummary}
-                        </p>
-                      )}
+                    <div className="space-y-2">
+                      <h3 className="text-lg font-bold text-[#071b38]">
+                        {lang === 'km' ? 'លទ្ធផលការវាយតម្លៃរបស់អ្នក' : 'Your assessment results'}
+                      </h3>
+                      {msg.data.studentSummary && <AiReply content={msg.data.studentSummary} />}
                     </div>
 
                     {/* Top Recommended Majors & Schools */}
@@ -757,7 +699,7 @@ export function AiGuidancePage() {
                       <div className="space-y-4">
                         <h4 className="text-[15px] font-bold text-[#071b38] flex items-center gap-2">
                           <GraduationCap className="size-4 text-[#006cf9]" />
-                          Recommended Majors &amp; Universities for You
+                          {lang === 'km' ? 'ជំនាញ និងសាកលវិទ្យាល័យដែលបានណែនាំ' : 'Recommended majors and universities'}
                         </h4>
 
                         {msg.data.topRecommendedMajors.map((major, mIdx) => (
@@ -840,16 +782,21 @@ export function AiGuidancePage() {
                                 <div className="space-y-2.5">
                                   <span className="text-[12px] font-bold text-[#637b97] uppercase tracking-wider flex items-center gap-1.5">
                                     <Building2 className="size-3.5 text-[#00a3b3]" />
-                                    Suggested Schools to Decide
+                                    {lang === 'km' ? 'សាកលវិទ្យាល័យដែលបានណែនាំ' : 'Suggested schools'}
                                   </span>
                                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                                     {major.recommendedCambodianUniversities.map(
-                                      (uni, uIdx) => (
+                                      (uni, uIdx) => {
+                                        const school = findRecommendedSchool(uni.name, universityDirectory);
+                                        return (
                                         <div
                                           key={uIdx}
                                           className="rounded-12 border border-[#e2ebf3] bg-[#f8fbfe] p-3.5 flex flex-col justify-between gap-2.5"
                                         >
                                           <div>
+                                            {school.image && <img key={school.image} src={school.image} alt={uni.name}
+                                              loading="lazy" className="mb-3 aspect-video w-full rounded-lg object-cover"
+                                              onError={event => { event.currentTarget.hidden = true; }} />}
                                             <h6 className="text-[14px] font-bold text-[#071b38]">
                                               {uni.name}
                                             </h6>
@@ -867,10 +814,10 @@ export function AiGuidancePage() {
                                           <div className="flex flex-wrap gap-2 pt-1">
                                             <button
                                               type="button"
-                                              onClick={() => handleExploreSchool(uni.name)}
+                                              onClick={() => handleExploreSchool(school)}
                                               className="inline-flex items-center gap-1 text-[12px] font-semibold text-[#006cf9] hover:underline cursor-pointer"
                                             >
-                                              View school
+                                              {lang === 'km' ? 'មើលសាកលវិទ្យាល័យ' : 'View school'}
                                               <ArrowRight className="size-3" />
                                             </button>
                                             <span className="text-slate-300">·</span>
@@ -887,7 +834,8 @@ export function AiGuidancePage() {
                                             </button>
                                           </div>
                                         </div>
-                                      )
+                                        );
+                                      }
                                     )}
                                   </div>
                                 </div>
@@ -967,20 +915,20 @@ export function AiGuidancePage() {
                   </div>
                 ) : (
                   <div
-                    className={`max-w-[82%] rounded-16 px-4 py-3 ${
+                    className={`min-w-0 ${
                       msg.role === 'user'
-                        ? 'bg-[#006cf9] text-white'
+                        ? 'max-w-[85%] rounded-2xl bg-[#edf4fb] px-4 py-2.5 text-[#071b38]'
                         : msg.type === 'error'
-                          ? 'bg-rose-50 border border-rose-200 text-rose-700'
-                          : 'bg-[#f8fbfe] border border-[#e2ebf3] text-[#071b38]'
+                          ? 'flex-1 rounded-xl border border-rose-200 bg-rose-50 px-4 py-2.5 text-rose-700'
+                          : 'flex-1 pt-1'
                     }`}
                   >
                     {msg.role === 'user' ? (
-                      <p className="text-[14px] leading-relaxed whitespace-pre-wrap">
+                      <p className="text-[14px] leading-relaxed whitespace-pre-wrap break-words">
                         {msg.text}
                       </p>
                     ) : (
-                      <FormattedMarkdown content={msg.text} />
+                      msg.type === 'error' ? <p role="alert" className="text-sm">{msg.text}</p> : <AiReply content={msg.text} />
                     )}
                   </div>
                 )}
@@ -992,21 +940,12 @@ export function AiGuidancePage() {
               !guidedState.loadingQuestions &&
               !guidedState.analyzing &&
               currentGuidedQuestion && (
-                <div className="ml-12 bg-[#f8fbfe] rounded-16 border border-[#9cc5fb] p-4 space-y-3 shadow-xs">
+                <div className="mx-auto max-w-[800px] bg-[#f8fbfe] rounded-16 border border-[#e2ebf3] p-4 space-y-3">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <span className="text-[12px] font-bold text-[#006cf9] uppercase tracking-wider">
-                      Select an answer or write your own below (Step{' '}
-                      {guidedState.currentIndex + 1} / {guidedState.questions.length})
+                      {lang === 'km' ? 'ជ្រើសរើស ឬសរសេរចម្លើយរបស់អ្នក' : 'Choose an answer or write your own'}{' '}
+                      ({guidedState.currentIndex + 1} / {guidedState.questions.length})
                     </span>
-                    {guidedState.answers.length > 0 && (
-                      <button
-                        type="button"
-                        onClick={() => submitGuidedAnswer({ forceFinish: true })}
-                        className="px-3 py-1 rounded-10 bg-[#00a3b3] text-white text-[12px] font-semibold hover:bg-[#008e9c] cursor-pointer transition-colors"
-                      >
-                        Get Major &amp; School Suggestions Now →
-                      </button>
-                    )}
                   </div>
 
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
@@ -1078,8 +1017,8 @@ export function AiGuidancePage() {
                     >
                       <span>
                         {guidedState.currentIndex + 1 === guidedState.questions.length
-                          ? 'Submit & Suggest Majors'
-                          : 'Submit Answer'}
+                          ? (lang === 'km' ? 'មើលជំនាញដែលបានណែនាំ' : 'Get recommendations')
+                          : (lang === 'km' ? 'សំណួរបន្ទាប់' : 'Next question')}
                       </span>
                       <ArrowRight className="size-3.5" />
                     </button>
@@ -1112,6 +1051,28 @@ export function AiGuidancePage() {
 
           </div>
 
+          {!currentUser && (
+            <div className="flex flex-wrap items-center gap-3 border-t border-[#e2ebf3] px-4 py-3 text-sm" aria-live="polite">
+              {guestExhausted ? <>
+                <span>{lang === 'km' ? 'អ្នកបានប្រើចំនួនឥតគិតថ្លៃទាំងអស់។' : 'You’ve used your 5 free AI credits.'}</span>
+                <button type="button" className="font-semibold text-[#006cf9] underline"
+                  onClick={() => requireAuth('/guidance', 'Sign in to continue and save your guest chat.')}>
+                  {lang === 'km' ? 'ចូលគណនីដើម្បីបន្ត' : 'Sign in to continue'}
+                </button>
+              </> : Number.isInteger(guestRemaining) && <span>{guestRemaining} / 5 {lang === 'km' ? 'ក្រេឌីត AI នៅសល់' : 'free AI credits left'}</span>}
+            </div>
+          )}
+          {aiImportLoading && <p className="px-4 py-2 text-sm" role="status">Loading your saved chat…</p>}
+          {aiImportError && <p className="px-4 py-2 text-sm text-red-700" role="alert">
+            {aiImportError} <button type="button" onClick={retryAiImport} className="underline">Try again</button>
+          </p>}
+          {guidedState.pendingAnalysis && !guestExhausted && (
+            <button type="button" className="self-start px-4 py-2 text-sm font-semibold text-[#006cf9]"
+              disabled={aiImportLoading || guidedState.analyzing} onClick={() => submitGuidedAnswer()}>
+              {lang === 'km' ? 'មើលលទ្ធផលវាយតម្លៃ' : 'Get assessment results'}
+            </button>
+          )}
+
           {/* Chat Input Bar */}
           <form
             onSubmit={handleMainInputSubmit}
@@ -1137,6 +1098,8 @@ export function AiGuidancePage() {
                 chatLoading ||
                 guidedState.analyzing ||
                 guidedState.loadingQuestions ||
+                aiImportLoading ||
+                guidedState.pendingAnalysis ||
                 !inputText.trim()
               }
               className="inline-flex items-center gap-2 px-5 py-3 rounded-14 bg-[#006cf9] hover:bg-[#005ad4] text-white text-[14px] font-semibold shadow-sm transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed shrink-0"

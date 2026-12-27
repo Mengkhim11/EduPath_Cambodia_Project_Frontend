@@ -32,7 +32,7 @@ test('marks auth and protected pages accurately', () => {
   assert.equal(isAuthPage('verify-email'), false);
   assert.equal(isAuthPage('home'), false);
 
-  assert.equal(isProtectedPage('guidance'), true);
+  assert.equal(isProtectedPage('guidance'), false);
   assert.equal(isProtectedPage('favorites'), true);
   assert.equal(isProtectedPage('admin'), true);
   assert.equal(isProtectedPage('verify-email'), false);

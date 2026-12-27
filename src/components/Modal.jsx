@@ -1,11 +1,20 @@
-import React, { useState, useEffect, useCallback } from 'react';
-import { catalogService } from '../services/catalogService';
+import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import { catalogService, catalogTypes } from '../services/catalogService';
+import { catalogSearchFields, rankSearch } from '../services/catalogSearch.js';
 import { useCatalog } from '../hooks/useCatalog';
 import { CatalogStatus } from './CatalogStatus';
 import { useApp } from '../context/AppContext';
 import { Button } from './Button';
 import { BadgeTeal } from './Badge';
 import { MajorDetailsDialog } from './MajorDetailsDialog';
+
+async function loadSearchCatalog() {
+  const groups = await Promise.all(catalogTypes.map(async type => {
+    const rows = await catalogService.list(type, type === 'events' ? { status: 'active' } : {});
+    return rows.map(row => ({ type, row }));
+  }));
+  return groups.flat();
+}
 
 export function Modal() {
   const { activeModal, modalData: selected, closeModal, navigateTo, openModal, currentUser, requireAuth } = useApp();
@@ -24,14 +33,11 @@ export function Modal() {
   const registered = ['registered', 'pending', 'attended'].includes(registrationRecord?.status);
   const [searchText, setSearchText] = useState('');
   const [query, setQuery] = useState('');
-  const loadSearch = useCallback(async () => {
-    const types = ['universities', 'majors', 'scholarships', 'events'];
-    const groups = await Promise.all(types.map(async type => ({ type, rows: await catalogService.preview(type, {
-      search: query, ...(type === 'events' ? { status: 'active' } : {}),
-    }) })));
-    return groups.flatMap(({ type, rows }) => rows.map(row => ({ type, row })));
-  }, [query]);
-  const search = useCatalog(loadSearch, activeModal === 'search-modal' && Boolean(query));
+  const searchEnabled = activeModal === 'search-modal' && Boolean(query);
+  const search = useCatalog(loadSearchCatalog, searchEnabled);
+  const matches = useMemo(() => searchEnabled
+    ? rankSearch(search.items, query, ({ type, row }) => catalogSearchFields(type, row)).slice(0, 16)
+    : [], [searchEnabled, search.items, query]);
 
   useEffect(() => {
     if (activeModal === 'search-modal') {
@@ -202,8 +208,8 @@ export function Modal() {
                 onChange={event => setSearchText(event.target.value)} type="search" className="min-w-0 flex-1 rounded-10 border px-3" />
               <Button type="submit" label="Search" disabled={!searchText.trim()} />
             </form>
-            <CatalogStatus {...search} empty={Boolean(query && !search.items.length)} label="results" kind="list" />
-            {search.items.map(({ type, row }) => (
+            <CatalogStatus {...search} empty={Boolean(query && !matches.length)} label="results" kind="list" />
+            {matches.map(({ type, row }) => (
               <button type="button" key={type + ':' + row.id} className="rounded-10 border px-3 py-2 text-left hover:bg-sky-50"
                 onClick={() => {
                   if (type === 'universities') { closeModal(); navigateTo('university-detail', row.id); }

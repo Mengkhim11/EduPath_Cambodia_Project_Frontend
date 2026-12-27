@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Building2, ChevronLeft, ChevronRight, ExternalLink, Pencil, Search, Trash2 } from 'lucide-react';
 import { universityService } from '../services/universityService';
+import { catalogSearchFields, rankSearch } from '../services/catalogSearch.js';
 import { Spinner } from '../components/Loading';
 
 const pageSize = 10;
@@ -71,13 +72,8 @@ export function AdminCatalogTable({ section, rows, initialFilter, initialQuery, 
   }, [type, rows]);
   const filters = [...new Set(rows.flatMap(row => filterValues(type, row)).filter(Boolean))].sort();
   const selected = filters.includes(filter) ? filter : '';
-  const search = query.trim().toLowerCase();
-  const matches = rows.filter(row => {
-    if (selected && !filterValues(type, row).includes(selected)) return false;
-    return !search || [row.name, row.title, row.shortName, row.province, row.provider, row.country, row.organizer,
-      row.location, row.degree, row.category, row.website, ...(row.universitiesOffering || [])]
-      .some(text => text?.toLowerCase().includes(search));
-  });
+  const eligible = rows.filter(row => !selected || filterValues(type, row).includes(selected));
+  const matches = rankSearch(eligible, query, row => catalogSearchFields(type, row));
   const totalPages = Math.ceil(matches.length / pageSize);
   const current = Math.min(page, totalPages || 1);
   const start = (current - 1) * pageSize;
